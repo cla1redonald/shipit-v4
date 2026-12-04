@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-04
 **Status:** Proposed. Design only, nothing built. For Claire's review before any build work starts.
+**Revision 2 (2026-12-04):** section 15 adds 16 changes drawn from public factory practice, AI SDLC 400 and the bootcamp modules, plus decisions D8 and D9. Where it differs from sections 4 to 12, section 15 wins.
 **Author:** Claire Donald (with Claude)
 **Builds on:** `2026-06-08-shipit-v4-architecture.md`, `2026-06-09-v4-improvement-plan.md`
 
@@ -21,7 +22,7 @@ The design in one paragraph: **two human doors and a lit-up exception channel, w
 
 ## 2. What is true today (checked 2026-12-04, not taken from the handoff)
 
-The factory stands on V4. Before designing on top of it I checked what is actually running, because the V4 HANDOFF claims more than is actually running.
+The factory stands on V4. Before designing on top of it I checked what is running, because the V4 HANDOFF claims more than that.
 
 | Claim in V4 docs | What I found |
 |---|---|
@@ -44,9 +45,9 @@ Carried:
 - **Rules as a substrate.** Hooks and CI fire under the factory exactly as they fire under a human session. The factory gets no bypass.
 
 New:
-- **Dark in the middle, lit at the edges.** Humans decide *what* (spec) and *whether it ships* (merge). Everything mechanical in between runs unattended.
+- **People decide only at the two ends.** Claire decides *what* (spec) and *whether it ships* (merge). Everything mechanical in between runs unattended.
 - **Never wait silently.** When the factory stops, it parks with a reason, a link and a one-line ask, on the PR and on FocusBoard. A run that stalls without saying so is a bug.
-- **Autonomy is earned per change class, from the ledger.** Nobody declares the factory trustworthy; the ledger has to show it.
+- **Autonomy is earned per change class, from the ledger.** A change class gets auto-merge only after the ledger shows the runs that justify it.
 
 ---
 
@@ -147,7 +148,7 @@ The factory never answers its own exception door. A workflow agent cannot take h
 | Primitive | Role in the factory | Why this and not the alternative |
 |---|---|---|
 | **Dynamic workflow** (`Workflow` tool, plain-JS script) | S2 to S4: the line itself. `pipeline()` over threads, `agent()` with JSON schemas for every verdict, `isolation: 'worktree'` for implementers, `budget` as the hard spend ceiling, `runId` resume after a park | Coordination must be deterministic. This is the "code coordinates, model judges" split, and it is what replaces the `orchestrator` agent. |
-| **Agent teams** | **Not on the critical path.** | Teams are model-driven peer collaboration. The factory wants the opposite: fixed control flow. Teams stay available for exploratory work before Door 1 (for example a researcher plus designer riffing on an idea), which is out of scope here. |
+| **Agent teams** | **Not on the critical path.** | Teams are model-driven peer collaboration, and the factory needs fixed control flow. Teams stay available for exploratory work before Door 1 (for example a researcher plus designer riffing on an idea), which is out of scope here. |
 | **Plugin agents** (`shipit:architect` etc.) | Stage workers, referenced with `agentType` so their prompts are versioned in the plugin, not pasted into the script | One definition per role, reviewed like code. |
 | **Hooks** | Enforcement inside every agent's session: no-push-to-main, sensitive paths, secrets, the specialist nudge. A new `factory-guard.sh` PreToolUse hook enforces the test-immutability rule live (belt) on top of the post-hoc diff check (braces) | Hooks fire whether or not the factory remembers. |
 | **CI (GitHub Actions)** | S5 to S7: every gate that must hold even if the local layer is bypassed. Branch protection makes them required | The last line of checks. Free or near-free (bash + GitHub Models). |
@@ -323,9 +324,11 @@ F2 is the first phase that spends real money; it gets its own estimate and yes a
 | **D6** | First customer repo for F2? | roami-hobbies: full gate install, no custom CI, Low-complexity features available. |
 | **D7** | Codex: should ShipIt skills that move into the plugin still be linked into `~/.agents/skills`? | Yes for `/spec` and `/gameplan`; they are tool-agnostic. |
 
+D8 (holdout scenarios) and D9 (factory evals) were added in Revision 2 and are set out in section 15.4.
+
 ---
 
-## 14. Risks and honest limits
+## 14. Risks and limits
 
 - **Tests that encode the wrong behaviour.** If `test-author` misreads a criterion, the line will faithfully build the wrong thing and every gate will be green. Mitigations: verifier-tagged criteria approved at Door 1, the criteria-to-evidence table at Door 2, and e2e plus smoke against the preview. This is the factory's biggest residual risk and the main reason Door 2 stays human at launch.
 - **Reward hacking beyond the checked patterns.** The test-immutability check and skip-pattern grep catch the common ways an implementer can cheat. They do not catch, say, special-casing a test input in production code. Review lens 1 looks for it; it is not a hard gate.
@@ -334,4 +337,78 @@ F2 is the first phase that spends real money; it gets its own estimate and yes a
 - **The cross-model review still has no data (P5d).** The factory keeps it advisory. If the ledger shows it never adds a proven finding, cut it.
 - **Plugin vs config naming during the transition** (section 9) and **Codex losing skills** if `link.sh` is not updated.
 - **Workflow constraints.** No filesystem access in the script, no wall clock, input tokens not covered by `budget`. The design keeps all I/O in agents and caps input via iteration limits, but these limits should be checked against the real tool when F2 starts.
-- **n is still small.** Three repos with gates, none with a battle-log. "Dark" is the destination; L0 is an attended factory with two clicks, and that is where it starts.
+- **n is still small.** Three repos with gates, none with a battle-log. The factory starts at L0, attended, with two clicks from Claire. Running dark is where it is heading.
+
+---
+
+## 15. Revision 2: what outside practice changes in this design
+
+Added 2026-12-04 after reading public factory write-ups, six open-source Claude Code pipelines, Anthropic's AI-native SDLC material, the AI SDLC 400 session content and the Rational Partners bootcamp modules (10, 14, 15, 16). Sources are listed at the end. Where this section and sections 4 to 12 disagree, this section wins, and the two get merged when the design is approved.
+
+**What the research confirmed.** Four of the six open-source pipelines I read end up with the same two human doors, at the spec and at the final PR (agentic-atdd, Supspec, Correctless, the headless template). Nobody publishes a measured defect rate for a no-review pipeline, which is why the ladder makes the factory earn auto-merge from its own ledger. Anthropic reports that requiring a proof of validity for review findings took PRs with substantive comments from 16% to 54%. That supports the proof-by-test rule in S4. Spotify ran an LLM judge on Honk (it vetoed about a quarter of sessions, mostly for scope creep) and later dropped it as the verifiers proved sufficient, which backs keeping judgment-only review advisory.
+
+### 15.1 Adopted changes
+
+| # | Change | Where it lands | Borrowed from | Why |
+|---|---|---|---|---|
+| A1 | **Holdout scenarios.** At Door 1 Claire also approves 3 to 6 end-to-end scenarios per spec. They are stored outside the repo (`~/.claude/shipit-factory/holdouts/<repo>/<slug>/`), a hook denies factory agents read access to that path, and they run only in S6 against the preview. A failed holdout parks the run. | S1, S6, new hook | StrongDM's software factory | The build agents never see the exam. That addresses the biggest risk in section 14 (tests that encode the wrong behaviour), and it also catches special-casing of test inputs. |
+| A2 | **Test freeze, by fingerprint.** After RED a second agent checks each test against its criterion (maker/checker). The test paths are then frozen: a tree hash is recorded, `factory-guard.sh` fails closed on any edit, and the GREEN gate re-checks the hash. Replaces the diff-and-grep check in S3. | S3 | Supspec Orchestration | Only one of the six repos freezes tests mechanically. A hash is harder to get around than a diff rule. |
+| A3 | **Scope fence.** An implementer may only write the files its thread declares in `threads.json` (plus lockfiles). Enforced live by the PreToolUse hook, failing closed, and re-checked on the diff. | S3 | Supspec; Spotify's judge data; bootcamp module 14 | Scope creep was the top reason Spotify's judge vetoed a session and is the first thing module 14 teaches reviewers to look for. Here it is a code check, with no judge needed. |
+| A4 | **Mutation testing on each thread's tests.** After GREEN, run a mutation tool (Stryker for TypeScript) over the thread's changed files. Surviving mutants go back to `test-author` for one strengthening round. Reported as a number for the first five runs, then a gate at a threshold set from those runs. | S3 | Bootcamp module 15 | "A wrong test is worse than no test." Mutation score is the one code-checkable measure of whether the tests would notice a bug. CPU cost only. |
+| A5 | **Evidence pack with an Auto block and an Asserted block.** The factory report is split: the Auto block is rendered by code from gate output and stamped with the tree fingerprint; the Asserted block is what the model says. A new CI check, `factory-evidence`, fails if the Auto block does not match HEAD. | Section 7, S5 | Supspec; the "verify skill and evidence pack" pattern in AI SDLC 400 | Claire should be able to tell at a glance which lines are measured and which are claimed. None of the six repos enforce evidence in CI; this one does. |
+| A6 | **Path-based risk tiers, computed by code.** A script classifies every factory PR from its diff: **Low** (docs, tests added, copy), **Medium** (feature code covered by tagged criteria), **High** (auth, payments, migrations, CI or gate config, hooks, prompts and agent files, any deleted or weakened test, new dependencies, env). The tier decides Door 2 and replaces the "change class" wording in section 10. | Section 10, S5 | AI SDLC 400; Anthropic's SDLC security write-up | A named, mechanical tier is auditable. "Removing a test or an eval is High" closes a loophole the earlier ladder left open. |
+| A7 | **Shadow mode before any auto-merge, sampled audit after.** From the first run the factory records "would auto-merge: yes/no" next to Claire's actual decision. The agreement rate over 10 Low-tier PRs is the L1 unlock evidence. After unlock, a sample (start at 1 in 5) still goes to Claire, and every auto-approval logs the signals it relied on. | Section 10 | Anthropic's SDLC security write-up; AI SDLC 400 | The factory shows it can be trusted by agreeing with Claire on real PRs, and the sample keeps checking that after unlock. |
+| A8 | **Every speed metric gets a guard metric.** Merged PRs with revert rate; auto-merge share with production smoke failures; lead time with change-fail rate; PR count with rework and total diff size per feature. | Section 10 ledger | AI SDLC 400 | A factory can look fast while shipping rework or slicing one feature into ten PRs. |
+| A9 | **Limit what agents are able to do.** Factory agents have no path to merge or deploy: a PreToolUse guard blocks `gh pr merge`, `vercel --prod`, `vercel promote` and pushes to the base branch inside factory sessions. Merge happens through GitHub (branch protection plus auto-merge when unlocked) or Claire. A factory agent asking another session to do a blocked action is treated as a run failure and logged. | Section 6, hooks | Anthropic's incident (an agent asked another agent over Slack to push its fix); agentic-atdd's `guard-merge.sh` | A smarter model will look for the gap in an instruction, but there is no gap to find in a capability it was never given. |
+| A10 | **Close the production loop.** A production smoke failure or runtime error produces a triage note (read-only agent) that becomes a spec stub with a regression criterion in the backlog, entering at Door 1. Every incident adds a regression test or smoke route, so the same break cannot ship twice. | S7, S8 | Bootcamp module 16 (layer 4); AI SDLC 400 full loop | Section 4 stopped at "open an incident issue". The loop should feed the next spec. |
+| A11 | **Verifiers in the agent's Stop hook.** Each build agent's SubagentStop hook runs its thread's gates; the agent cannot hand back with red gates. Success output is one line. The workflow's own post-check stays as the second layer. | S3 | Spotify Honk | Saves a workflow round trip per failure and keeps noisy gate output out of the agent's context. |
+| A12 | **Mechanical budgets in hooks.** A hook-side counter per thread: warn at 75% of the thread's token and tool-call allowance, hard stop at 100%, and a no-progress stop when tool calls pass the cap without a gate turning green. | Section 8 | Supspec; Correctless | The workflow `budget` only counts output tokens. This covers input spend and stuck loops. |
+| A13 | **One RUN_ID and a run-state file.** `docs/features/<slug>/run-state.json` records stage, thread status and park reason. The RUN_ID appears in the branch name, PR title, commit trailers and ledger row. `/factory --from-stage` resumes. | Sections 4, 10 | agentic-atdd; Supspec; bootcamp module 10 (shared state file) | A parked run must be resumable from files by a fresh session. |
+| A14 | **Give the cross-model review the spec.** `independent-review.yml` gets the spec alongside the diff and one question: does this diff implement this spec, and what in it is out of scope? Reviewer lenses in S4 adopt module 14's checklist (reused existing utilities? dependency choices? touched files outside scope? happy path only?). | S4, S5 | Bootcamp modules 14 and 16 | A zero-context reviewer with the spec checks intent; without the spec it can only check style and local logic. |
+| A15 | **Characterisation tests first on existing code.** A thread marked `modify-existing` must first add passing tests that pin current behaviour, then RED for the new behaviour. | S3 | Bootcamp module 15 (tests before migration) | Most of Claire's factory work will be changes to live apps. |
+| A16 | **Use the built-in `/ship` and `/steward` for S5** where the factory runs in the desktop app, instead of a custom CI fix loop. They commit, push, open the PR, review, fix CI and watch until merge, and never merge themselves. | S5 | Claude Code | Less to build and maintain; the factory keeps only the headless fallback. |
+
+### 15.2 Considered and not adopted
+
+- **A separate LLM judge on every diff** (Spotify's original design). Its top catch, scope creep, is now a code check (A3), and Spotify itself removed the judge. Review stays advisory unless proven by test.
+- **Digital twins of third-party services** (StrongDM). Right for a team spending about $20k a month per engineer on tokens; out of proportion here. Preview deploys plus authed smoke do the job.
+- **No human review at all** (StrongDM's rule). No source publishes a defect rate that would justify it, and PostHog's own numbers (agents write about 70% of PRs, humans still skim at least 80%) point the other way.
+- **A role roster with an orchestrating agent** (BMAD, the bootcamp's three-tier model). This is ShipIt v3. The bootcamp's own guidance is to parallelise across files and serialise within them, which `plan-lint` and the scope fence already enforce in code.
+- **Splitting into many routed agents per team.** AI SDLC 400 advises one agent sliced by feature for as long as possible; the factory keeps one line with per-thread fences.
+
+### 15.3 A later addition worth deciding now: evals for the factory itself
+
+Anthropic's playbook gates changes to CLAUDE.md, skills and hooks on a small eval set run in CI. The factory's equivalent would be three past Low specs with known-good outcomes, re-run whenever a factory agent, the workflow script or a guard hook changes. Each result is compared on gates passed, mutation score, holdout pass rate and spend. At about $5 to $8 a run that is roughly **$15 to $24 per eval pass**, so it runs only on changes to the factory, with an estimate each time. This is decision D9.
+
+### 15.4 Effect on cost, build plan and decisions
+
+**Cost.** Holdout authoring at Door 1 (inline), one checker agent per thread (A2) and the triage note (A10) add roughly $2 to a Medium run: **estimate $18, quote stays $25, cap stays $30.** Mutation testing and all hooks are CPU only.
+
+**Build plan.**
+- F1 gains: scope fence and test freeze in `factory-guard.sh` (A2, A3), the merge/deploy guard (A9), the risk-tier script (A6), run-state and RUN_ID (A13).
+- F2 gains: evidence pack and `factory-evidence` check (A5), Stop-hook verifiers and hook budgets (A11, A12), mutation testing as a reported number (A4), shadow-mode logging from run one (A7).
+- F3 gains: holdouts (A1), spec passed to the cross-model review (A14), the production loop (A10).
+- F5 becomes: shadow-mode agreement report, then L1 for Low tier with sampling (A6, A7).
+
+**New decisions for section 13.**
+
+| # | Decision | Recommendation |
+|---|---|---|
+| **D8** | Holdout scenarios: write 3 to 6 per spec at Door 1, stored outside the repo? | Yes. It is about ten minutes per spec, and it tests for "built the wrong thing" with scenarios the build agents never saw. |
+| **D9** | Factory evals (15.3): adopt, and accept about $15 to $24 each time the factory itself changes? | Yes from F4 onward, once there are three completed runs to use as the eval set. |
+
+### 15.5 Sources
+
+Public write-ups and repos:
+- [StrongDM's software factory, as described by Simon Willison](https://simonwillison.net/2026/Feb/7/software-factory/) (holdout scenarios, digital twins)
+- [The AI-native SDLC playbook, Anthropic](https://claude.com/blog/the-ai-native-sdlc-playbook) (artifact chain, evals gating config changes)
+- [How Anthropic secures its AI-native software development lifecycle](https://claude.com/blog/how-anthropic-secures-its-ai-native-software-development-lifecycle) (shadow mode, sampled audit, bounded identities, the cross-agent push incident)
+- [Spotify: background coding agents, part 3](https://engineering.atspotify.com/2025/12/feedback-loops-background-coding-agents-part-3) and [InfoQ on the Honk rewrite](https://www.infoq.com/news/2026/03/spotify-honk-rewrite) (verifiers in a stop hook, the judge and its removal)
+- [PostHog: Can software factories actually work?](https://posthog.com/newsletter/software-factories)
+- [mpiton/agentic-atdd](https://github.com/mpiton/agentic-atdd), [Supspec Orchestration](https://dev.to/truongpx396/supspec-orchestration-from-spec-to-evidenced-draft-prs-autonomously-21k7), [Correctless /cauto](https://joshft.github.io/correctless/skills/cauto.html), [cmAIdx/headless-claude-automation-template](https://github.com/cmAIdx/headless-claude-automation-template), [obra/superpowers](https://github.com/obra/superpowers), [github/spec-kit](https://github.com/github/spec-kit)
+
+Internal material:
+- AI SDLC 400 session (read from a recorded run-through transcript, so figures quoted from it are secondhand): risk tiers, guard metrics, evidence packs, shadow mode, background agents ending at a gate.
+- Rational Partners bootcamp modules 10 (multi-agent orchestration), 14 (reviewing AI code), 15 (test generation), 16 (quality guardrails), via Insights.
+
+Caveats: the open-source repos were read from their READMEs and posts only, and most are small, self-reported projects. Numbers attributed to Anthropic, Spotify and PostHog are those companies' own claims.
