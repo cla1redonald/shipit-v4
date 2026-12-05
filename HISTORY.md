@@ -78,6 +78,40 @@ it in `docs/API.md` (config: `SHIPIT_FUNCS_DIR`/`SHIPIT_FUNCS_DOC`). The cross-m
 bug and a comment/code mismatch on the router exclusion) — both fixed, a tidy
 demonstration of the gates catching each other.
 
+## Gate hardening (2026-12)
+
+A security review of the dark-factory design (section 16.1 of
+`docs/plans/2026-12-04-shipit-dark-factory-design.md`, PR #35) found that five of the
+existing V4 gates were weaker than their descriptions, in ways that were live in every
+repo with gates installed, whether or not the factory is ever built:
+
+1. `install-gates.sh --protect` sent empty `required_status_checks`, zero approvals and
+   `enforce_admins=false`, so "protected" meant "needs a PR". It now requires `review`,
+   `docs-sync` and `Test, Typecheck & Build`, applies to admins, reads the result back,
+   and exits 1 with the reason if it could not set it (it used to say nothing at all when
+   `gh` was missing).
+2. The runtime-smoke job checked out the deployed commit and sourced `smoke.conf` from
+   it, then ran `SHIPIT_SMOKE_AUTH_CMD` / `SHIPIT_SMOKE_E2E_CMD` with `bash -c`. A PR
+   preview deploy fires that job, so editing `smoke.conf` in a PR gave shell execution
+   in a job that may hold `SHIPIT_SMOKE_AUTH_TOKEN`. Config, gate script and E2E suite
+   now come from the default branch; the deployed sha is data only. A skip (no config,
+   no URL, `[no-smoke]`, zero checks) is now reported as NOT RUN, never as OK.
+3. `ci.yml` ran `npm ci || npm install`, an unlocked install of unreviewed versions
+   whenever the lockfile was missing or stale. The fallback is gone, and `ci.yml` got
+   the `permissions:` block it lacked.
+4. `block-sensitive-paths.sh` resolved paths with `abspath`, so a symlink reached
+   `~/.ssh`. It now uses realpath semantics.
+5. The blocking hooks exited 0 when `jq` was missing. `block-sensitive-paths.sh` now
+   fails closed; `no-push-to-main.sh` fails closed for anything that looks like a push
+   (it sees every Bash call, so blocking everything would wedge the session); both fall
+   back to `python3` first. Advisory hooks and the retro tripwire still always exit 0,
+   by design. The per-hook table is in `AGENTS.md`.
+
+The lesson is the same one the loop-fired verifier taught about learnings: a gate that
+is described but never exercised drifts from its description. So this change also adds
+the first tests of the gates themselves, `tests/gate-hardening.sh` (over 90 assertions, 41 of
+which fail against the code before this change), run by a `gate-tests` CI job.
+
 ## Reference implementation
 
 **ProveIt** (`~/code/proveit`) is the proving ground — it already runs the docs-sync gate, cost hooks, and dynamic workflows. V4 generalizes what proved out there.

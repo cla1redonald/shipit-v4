@@ -1,0 +1,24 @@
+name: Gate tests
+
+# Regression tests for the gates themselves (tests/gate-hardening.sh): symlink resolution,
+# jq-missing behaviour, the runtime-smoke trust boundary, locked installs, and the
+# installer's branch protection (gh is stubbed, no network, no secrets, no LLM).
+# This repo only: it is NOT a ci-template and is not installed into other repos.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run gate regression tests
+        run: bash tests/gate-hardening.sh
