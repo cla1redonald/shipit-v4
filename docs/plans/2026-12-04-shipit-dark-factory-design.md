@@ -317,13 +317,13 @@ F2 is the first phase that spends real money; it gets its own estimate and yes a
 
 | # | Decision | Recommendation |
 |---|---|---|
-| **D1** | Accept that F0 (make V4 live, meet the P5 bar) comes before any factory code? | Yes. Building on hooks that are not registered repeats the V3 failure. |
-| **D2** | Where does the line run: attended local session on Max (v1), or headless/overnight (cloud session, `claude -p` in Actions, Managed Agents) on the API wallet? | Local on Max for v1. Revisit headless once the ledger has real per-run costs to put a hard monthly cap on. |
-| **D3** | Merge authority: L0 (you merge everything) at launch, with the ladder in section 10? | Yes, and each rung is your explicit per-repo switch. |
-| **D4** | Pre-authorise automatic production rollback when production smoke fails? | Yes for repos on Vercel, once one rollback drill has been run by hand. |
-| **D5** | Agent fates in section 9, in particular deleting `pm`, `strategist`, `devsecops`, `orchestrator` and folding `qa` into `test-author`? | Yes. |
-| **D6** | First customer repo for F2? | roami-hobbies: full gate install, no custom CI, Low-complexity features available. |
-| **D7** | Codex: should ShipIt skills that move into the plugin still be linked into `~/.agents/skills`? | Yes for `/spec` and `/gameplan`; they are tool-agnostic. |
+| **D1** | Accept that F0 (make V4 live, meet the P5 bar) comes before any factory code? | Yes. Building on hooks that are not registered repeats the V3 failure. **Approved by Claire, 2026-12-05.** |
+| **D2** | Where does the line run: attended local session on Max (v1), or headless/overnight (cloud session, `claude -p` in Actions, Managed Agents) on the API wallet? | Local on Max for v1. Revisit headless once the ledger has real per-run costs to put a hard monthly cap on. **Approved by Claire, 2026-12-05.** |
+| **D3** | Merge authority: L0 (you merge everything) at launch, with the ladder in section 10? | Yes, and each rung is your explicit per-repo switch. **Approved by Claire, 2026-12-05.** |
+| **D4** | Pre-authorise automatic production rollback when production smoke fails? | Yes for repos on Vercel, once one rollback drill has been run by hand. **Approved by Claire, 2026-12-05.** |
+| **D5** | Agent fates in section 9, in particular deleting `pm`, `strategist`, `devsecops`, `orchestrator` and folding `qa` into `test-author`? | Yes. **Approved by Claire, 2026-12-05.** |
+| **D6** | First customer repo for F2? | roami-hobbies: full gate install, no custom CI, Low-complexity features available. **Approved by Claire, 2026-12-05.** |
+| **D7** | Codex: should ShipIt skills that move into the plugin still be linked into `~/.agents/skills`? | Yes for `/spec` and `/gameplan`; they are tool-agnostic. **Approved by Claire, 2026-12-05.** |
 
 D8 (holdout scenarios) and D9 (factory evals) were added in Revision 2 and are set out in section 15.4.
 
@@ -483,12 +483,12 @@ This changes one roster decision in section 9. The infrastructure-setup role of 
 
 | # | Decision | Recommendation |
 |---|---|---|
-| **D8** (revised) | Holdouts as executable specs in a separate private repo (R3), with your minutes measured? | Yes. |
-| **D9** (revised) | Factory evals | Deferred until three runs exist (R17). |
-| **D10** | Add `devils-advocate` and the threat model to the line as set out in 16.3, and replace `devsecops` with a read-only `threat-model` agent? | Yes. |
+| **D8** (revised) | Holdouts as executable specs in a separate private repo (R3), with your minutes measured? | Yes. **Approved by Claire, 2026-12-05.** |
+| **D9** (revised) | Factory evals | **Claire's decision, 2026-12-05: evals from the start, not deferred.** This overrides the D9 deferral in R17. The eval set is seeded from the three pilot changes (R17), since no factory runs exist yet. The harness is built alongside the pilot and runs on every change to a factory agent, the workflow or a guard from F1 onward, at about $15 to $24 a pass, with an estimate shown each time. |
+| **D10** | Add `devils-advocate` and the threat model to the line as set out in 16.3, and replace `devsecops` with a read-only `threat-model` agent? | Yes. **Approved by Claire, 2026-12-05.** |
 | **D11** | Run the hand pilot before building F1, with a stated stop rule? | Yes. It costs about $30 to $50 and a week, against several weeks of F1 to F3. **Approved by Claire, 2026-12-05.** |
 | **D12** | Make the reduced agent identity (R1) and the CI policy changes (R2) entry conditions for the first factory run? | Yes. Without them the gates can be switched off by the agent they judge. **Approved by Claire, 2026-12-05.** |
-| **D13** | Quote $36 and cap $50 per run until three runs are measured (R16)? | Yes. |
+| **D13** | Quote $36 and cap $50 per run until three runs are measured (R16)? | Yes. **Approved by Claire, 2026-12-05.** |
 
 ### 16.5 Limits of this review
 
