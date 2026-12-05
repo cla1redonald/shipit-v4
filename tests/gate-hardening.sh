@@ -243,8 +243,6 @@ case "$*" in
   *"/environments/"*) [ "${FAKE_ENV:-restricted}" = unreadable ] && exit 1
        if [ "${FAKE_ENV:-restricted}" = open ]; then echo '{"name":"smoke-authed","deployment_branch_policy":null}'
        else echo '{"name":"smoke-authed","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'; fi ;;
-  *"/statuses"*) [ -n "${FAKE_URL-https://prod.example.com}" ] && echo "${FAKE_URL-https://prod.example.com}" ;;
-  *"/deployments?"*) echo 101 ;;
 esac
 exit 0
 GH
@@ -252,12 +250,12 @@ chmod +x "$T/ghbin2/gh"
 target() { # target <outfile> <sha> [VAR=val ...]
   local out="$1" sha="$2"; shift 2
   ( cd "$S" && : > "$T/gh_out" && : > "$T/gh2.log" && env PATH="$T/ghbin2:$PATH" GH_LOG="$T/gh2.log" GITHUB_OUTPUT="$T/gh_out" \
-      GITHUB_REPOSITORY=acme/widget SMOKE_SHA="$sha" SMOKE_DEFAULT_BRANCH=main "$@" bash "$G2" ) >"$out" 2>&1; echo $?
+      GITHUB_REPOSITORY=acme/widget SMOKE_SHA="$sha" SMOKE_DEFAULT_BRANCH=main SHIPIT_SMOKE_AUTH_ORIGIN=https://prod.example.com "$@" bash "$G2" ) >"$out" 2>&1; echo $?
 }
 rc="$(target "$T/t1" "$MAIN_SHA")"
 expect_rc 0 "$rc"                                   "target: commit on main + restricted environment → proceeds"
 expect_grep '^run=1$' "$T/gh_out"                   "target: run=1"
-expect_grep '^url=https://prod.example.com$' "$T/gh_out" "target: URL comes from the deployments API"
+expect_grep '^url=https://prod.example.com$' "$T/gh_out" "target: URL is the configured production origin"
 rc="$(target "$T/t2" "$PR_SHA")"
 expect_grep '^run=0$' "$T/gh_out"                   "target: a PR (preview) commit never gets the authed tier"
 expect_grep 'NOT RUN \(not a pass\).*not on main' "$T/t2" "target: preview refusal is reported as NOT RUN"
@@ -268,10 +266,17 @@ expect_grep 'allows deployments from EVERY branch' "$T/t3" "target: says how to 
 expect_grep '^run=0$' "$T/gh_out"                   "target: open environment → token step does not run"
 rc="$(target "$T/t4" "$MAIN_SHA" FAKE_ENV=unreadable)"
 expect_grep 'UNVERIFIED' "$T/t4"                    "target: unreadable environment settings → says unverified, does not claim safe"
-rc="$(target "$T/t5" "$MAIN_SHA" FAKE_URL=)"
-expect_grep '^run=0$' "$T/gh_out"                   "target: no deployment URL → not run"
-rc="$(target "$T/t6" "$MAIN_SHA" FAKE_URL='http://evil.example.com/$(id)')"
-expect_grep '^run=0$' "$T/gh_out"                   "target: non-https or odd URL → not run"
+if grep -q 'deployments' "$T/gh2.log" || grep -q 'deployments?' "$G2"; then bad "target: must not take the URL from deployment records"; else ok "target: never reads a URL from deployment records (forgeable)"; fi
+rc="$(target "$T/t5" "$MAIN_SHA" SHIPIT_SMOKE_AUTH_ORIGIN=)"
+expect_grep '^run=0$' "$T/gh_out"                   "target: no production origin configured → not run"
+expect_grep 'SHIPIT_SMOKE_AUTH_ORIGIN is not set' "$T/t5" "target: says to configure the origin"
+for o in 'http://prod.example.com' 'https://prod.example.com/path' 'https://user@evil.example.com' 'https://prod.example.com?x=1' 'https://a.example.com
+url=https://evil.example.com' 'https://$(id).example.com'; do
+  rc="$(target "$T/t6" "$MAIN_SHA" SHIPIT_SMOKE_AUTH_ORIGIN="$o")"
+  if grep -q '^run=0$' "$T/gh_out" && ! grep -q '^url=' "$T/gh_out"; then ok "target: rejects origin $(printf '%s' "$o" | head -1 | cut -c1-40)"; else bad "target: accepted bad origin: $o"; fi
+done
+rc="$(target "$T/t6" "$MAIN_SHA" SHIPIT_SMOKE_AUTH_ORIGIN='https://prod.example.com:8443/')"
+expect_grep '^url=https://prod.example.com:8443$' "$T/gh_out" "target: accepts host:port, trailing slash trimmed"
 rc="$(target "$T/t7" 'main; touch x')"
 expect_grep '^run=0$' "$T/gh_out"                   "target: a sha that is not a sha → not run"
 

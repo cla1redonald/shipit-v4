@@ -116,6 +116,8 @@ Review of that fix (same PR) found two things it had not closed:
   only in `runtime-smoke-authed.yml`: triggered by `workflow_run` (workflow file from the
   default branch), in a job bound to the GitHub Environment `smoke-authed`, after
   `smoke-authed-target.sh` has confirmed the deployed commit is on the default branch.
+  The token is sent only to the production origin configured in `smoke.conf`
+  (`SHIPIT_SMOKE_AUTH_ORIGIN`), never to a URL read from a deployment record.
   `runtime-smoke.yml` references no secret. This needs one manual step per repo (create
   the environment, restrict it to the default branch, move the token into it, delete the
   repository-level secret), which the installer prints and cannot do.
@@ -132,7 +134,7 @@ rule behave as GitHub documents them. Neither can be exercised without a real de
 
 The lesson is the same one the loop-fired verifier taught about learnings: a gate that
 is described but never exercised drifts from its description. So this change also adds
-the first tests of the gates themselves, `tests/gate-hardening.sh` (160 assertions; of the first 90, 41
+the first tests of the gates themselves, `tests/gate-hardening.sh` (168 assertions; of the first 90, 41
 which fail against the code before this change), run by a `gate-tests` CI job.
 
 ## Reference implementation

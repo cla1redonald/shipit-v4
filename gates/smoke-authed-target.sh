@@ -8,14 +8,18 @@
 # check, and it takes nothing on trust from the triggering run:
 #   1. the deployed sha must be an ancestor of the default branch (checked in a
 #      default-branch checkout, not read from the event);
-#   2. the URL comes from the GitHub deployments API for that sha, not from an artifact
-#      or an output of the (untrusted) triggering run;
+#   2. the URL is the production origin written in the default-branch smoke.conf
+#      (SHIPIT_SMOKE_AUTH_ORIGIN, for example https://app.example.com). It is NOT read from
+#      the event, an artifact, or the deployments API: anyone who can write a deployment
+#      record could point one at a host they control and collect the token. No origin
+#      configured means the tier does not run;
 #   3. the `smoke-authed` environment must restrict deployment branches. If it allows every
 #      branch, any workflow on any PR branch could name the environment and read the token,
 #      so we refuse to use it and fail loudly.
 #
 # Env in:  SMOKE_SHA (deployed commit), SMOKE_DEFAULT_BRANCH, GITHUB_REPOSITORY,
-#          SMOKE_ENVIRONMENT (default smoke-authed), GH_TOKEN (for gh)
+#          SMOKE_ENVIRONMENT (default smoke-authed), GH_TOKEN (for gh),
+#          SHIPIT_SMOKE_AUTH_ORIGIN (from the default-branch smoke.conf)
 # Out:     $GITHUB_OUTPUT  run=1|0, url=<deploy url>, reason=<why not>
 # Exit:    0 = decided (run or not run); 1 = unsafe setup (environment not restricted)
 set -uo pipefail
@@ -53,17 +57,15 @@ else
   echo "::warning::runtime-smoke[authed]: could not read the '$ENVN' environment settings, so its branch restriction is UNVERIFIED. Check it by hand: it must allow only '$BRANCH'."
 fi
 
-# 2. The URL, from the deployments API for that sha (newest deployment first).
-url=""
-ids="$(gh api "repos/$REPO/deployments?sha=$SHA&per_page=30" --jq '.[] | select(.environment != "'"$ENVN"'") | .id' 2>/dev/null)" \
-  || no_run "could not list deployments for ${SHA:0:8} (the job needs 'deployments: read')"
-for id in $ids; do
-  u="$(gh api "repos/$REPO/deployments/$id/statuses?per_page=20" \
-        --jq '[.[] | select(.state == "success" and ((.environment_url // "") != ""))][0].environment_url // empty' 2>/dev/null)" || u=""
-  if [ -n "$u" ]; then url="$u"; break; fi
-done
-[ -n "$url" ] || no_run "no successful deployment with a URL found for ${SHA:0:8}"
-printf '%s' "$url" | grep -Eq '^https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || no_run "deployment URL is not a plain https URL"
+# 2. The URL: the configured production origin, and nothing else.
+url="${SHIPIT_SMOKE_AUTH_ORIGIN:-}"
+[ -n "$url" ] || no_run "SHIPIT_SMOKE_AUTH_ORIGIN is not set in smoke.conf. Set it to the production origin (for example https://app.example.com); the token is only ever sent there."
+case "$url" in *$'\n'*|*$'\r'*) no_run "SHIPIT_SMOKE_AUTH_ORIGIN contains a line break" ;; esac
+url="${url%/}"
+# Whole-string match (not line-based): https, a plain host, optional port. No userinfo,
+# no path, no query: an origin, so nothing can be smuggled in after the host.
+origin_re='^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$'
+[[ "$url" =~ $origin_re ]] || no_run "SHIPIT_SMOKE_AUTH_ORIGIN must be a bare https origin like https://app.example.com (no path, no user@, no query)"
 
-echo "runtime-smoke[authed]: target ${url} (commit ${SHA:0:8}, on $BRANCH) ✓"
+echo "runtime-smoke[authed]: target ${url} (the configured production origin; trigger commit ${SHA:0:8} is on $BRANCH) ✓"
 out "run=1"; out "url=$url"

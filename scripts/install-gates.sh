@@ -87,6 +87,10 @@ SHIPIT_SMOKE_PATHS=/                 # comma-separated paths to curl (fail on 5x
 SHIPIT_SMOKE_UI=0                    # 1 → also load the page in Playwright and assert it renders
 SHIPIT_SMOKE_SELECTOR=body           # selector that must be present for the UI check
 SHIPIT_SMOKE_E2E_CMD=                # optional full E2E suite, e.g. "npx playwright test"
+# Authed tier (optional, production only; needs the smoke-authed GitHub Environment, see
+# .github/workflows/runtime-smoke-authed.yml):
+#   SHIPIT_SMOKE_AUTH_ORIGIN   the production origin, e.g. https://app.example.com
+#   SHIPIT_SMOKE_AUTH_PATHS    paths curled with the Bearer token, e.g. /api/inbox=200
 CONF
     note ".shipit-gates/smoke.conf written (defaults — edit your critical routes)"
   else
@@ -284,6 +288,8 @@ if [ "${SMOKE_ENV_NOTE:-0}" = 1 ]; then
   Why: runtime-smoke.yml runs the workflow file from the deployed commit, so a PR can rewrite
   it. The token now lives only in runtime-smoke-authed.yml, which runs from the default
   branch in a job bound to that environment. Not using the authed tier? Nothing to do.
+    5. In .shipit-gates/smoke.conf set SHIPIT_SMOKE_AUTH_ORIGIN to your production origin
+       (for example https://app.example.com). The token is only ever sent there.
 
 NOTE
 fi
