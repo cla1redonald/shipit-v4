@@ -107,9 +107,34 @@ repo with gates installed, whether or not the factory is ever built:
    back to `python3` first. Advisory hooks and the retro tripwire still always exit 0,
    by design. The per-hook table is in `AGENTS.md`.
 
+Review of that fix (same PR) found two things it had not closed:
+
+- **The token was still reachable through the workflow file.** Fix 2 moved the checkout
+  to the default branch, but for `deployment_status` GitHub runs the workflow file from
+  the deployed commit, so a PR could edit `runtime-smoke.yml` itself and undo it. A
+  checkout inside a PR-controlled file is not a trust boundary. The token now exists
+  only in `runtime-smoke-authed.yml`: triggered by `workflow_run` (workflow file from the
+  default branch), in a job bound to the GitHub Environment `smoke-authed`, after
+  `smoke-authed-target.sh` has confirmed the deployed commit is on the default branch.
+  The token is sent only to the production origin configured in `smoke.conf`
+  (`SHIPIT_SMOKE_AUTH_ORIGIN`), never to a URL read from a deployment record.
+  `runtime-smoke.yml` references no secret. This needs one manual step per repo (create
+  the environment, restrict it to the default branch, move the token into it, delete the
+  repository-level secret), which the installer prints and cannot do.
+- **A partial skip still reported PASS.** UI requested with Playwright missing, a UI page
+  behind 401/403, or an authed tier configured with no token were warned about and then
+  counted as a clean pass. They now produce `PASS (partial)` with every unrun tier named,
+  and `not_run=` in `$GITHUB_OUTPUT`.
+
+What rests on documentation and not on a test: that `deployment_status` uses the deployed
+commit's workflow file (GitHub's events table gives "Commit to be deployed" as the SHA and
+FocusBoard's run history attributes every preview run to the PR branch and sha, but the
+logs that would prove it had expired), and that `workflow_run` plus an environment branch
+rule behave as GitHub documents them. Neither can be exercised without a real deploy.
+
 The lesson is the same one the loop-fired verifier taught about learnings: a gate that
 is described but never exercised drifts from its description. So this change also adds
-the first tests of the gates themselves, `tests/gate-hardening.sh` (over 90 assertions, 41 of
+the first tests of the gates themselves, `tests/gate-hardening.sh` (168 assertions; of the first 90, 41
 which fail against the code before this change), run by a `gate-tests` CI job.
 
 ## Reference implementation

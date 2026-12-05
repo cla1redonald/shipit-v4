@@ -154,6 +154,133 @@ expect_grep '^result=fail$' "$T/gh_out"           "failure → result=fail"
 expect_grep 'NOT RUN \(not a pass\)' "$W"         "workflow flags a missing smoke.conf as NOT RUN"
 
 # ── 3. CI: locked installs only, least-privilege permissions ─────────────────
+# ── 2b. partial skips: a requested tier that did not run is never a clean PASS ─
+echo "runtime-smoke (PASS (partial), SHIPIT_SMOKE_TIERS)"
+U="http://127.0.0.1:$PORT"
+NOTOK="SHIPIT_SMOKE_AUTH_TOKEN="          # passed to smoke() to run WITHOUT a credential
+mkbin "$T/bin-nonode-only" $BASICS curl mktemp rm head
+rc="$(smoke "$T/q1" SHIPIT_DEPLOY_URL="$U" SHIPIT_SMOKE_UI=1 PATH="$T/bin-nonode-only")"
+expect_rc 0 "$rc"                                   "UI requested, Playwright missing: exit code stays 0"
+expect_grep '^result=pass$' "$T/gh_out"             "UI missing → result stays pass"
+expect_grep '^not_run=ui$' "$T/gh_out"              "UI missing → not_run=ui in GITHUB_OUTPUT"
+expect_grep 'runtime-smoke PASS \(partial\): 1 check\(s\) passed.*NOT RUN: ui \(playwright missing\)' "$T/q1" "UI missing → result line names the tier and why"
+expect_grep '::warning::runtime-smoke PASS \(partial\)' "$T/q1" "UI missing → warning annotation"
+expect_nogrep 'runtime-smoke OK' "$T/q1"            "UI missing → never a clean OK"
+expect_grep 'PASS \(partial\)' "$T/gh_sum"          "UI missing → job summary says PASS (partial)"
+expect_grep 'NOT RUN: ui \(playwright missing\)' "$T/gh_sum" "UI missing → job summary names the tier"
+
+rc="$(smoke "$T/q2" SHIPIT_DEPLOY_URL="$U" "$NOTOK" SHIPIT_SMOKE_AUTH_PATHS=/)"
+expect_grep '^not_run=authed$' "$T/gh_out"          "authed paths configured, no token → not_run=authed"
+expect_grep 'PASS \(partial\).*NOT RUN: authed \(no token\)' "$T/q2" "authed without token → named in the result line"
+rc="$(smoke "$T/q3" SHIPIT_DEPLOY_URL="$U" "$NOTOK" SHIPIT_SMOKE_AUTH_CMD=true)"
+expect_grep '^not_run=authed$' "$T/gh_out"          "authed command configured, no token → not_run=authed"
+rc="$(smoke "$T/q4" SHIPIT_DEPLOY_URL="$U" "$NOTOK")"
+expect_grep '^not_run=$' "$T/gh_out"                "no authed config and no token → nothing requested, not_run empty"
+expect_grep 'runtime-smoke OK' "$T/q4"              "nothing requested beyond http → clean OK"
+
+rc="$(smoke "$T/q5" SHIPIT_DEPLOY_URL="$U" SHIPIT_SMOKE_UI=1 "$NOTOK" SHIPIT_SMOKE_AUTH_PATHS=/ PATH="$T/bin-nonode-only")"
+expect_grep '^not_run=authed,ui$' "$T/gh_out"       "two tiers not run → both listed"
+expect_grep 'NOT RUN: authed \(no token\), ui \(playwright missing\)' "$T/q5" "two tiers not run → both named with reasons"
+
+# UI answered 401/403: ui-smoke.mjs exits 0 and leaves a skip note. Fake node plays that part.
+mkdir -p "$T/fakenode-gated" "$T/fakenode-ok"
+printf '#!/usr/bin/env bash\ncase "$1" in -e) exit 0 ;; esac\necho "HTTP 401 auth-gated" > "$SHIPIT_SMOKE_UI_SKIP_FILE"; exit 0\n' > "$T/fakenode-gated/node"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/fakenode-ok/node"; chmod +x "$T"/fakenode-*/node
+rc="$(smoke "$T/q6" SHIPIT_DEPLOY_URL="$U" SHIPIT_SMOKE_UI=1 PATH="$T/fakenode-gated:$PATH")"
+expect_grep '^not_run=ui$' "$T/gh_out"              "UI auth-gated (401/403) → not_run=ui"
+expect_grep 'NOT RUN: ui \(HTTP 401 auth-gated\)' "$T/q6" "UI auth-gated → reason carried through"
+expect_grep '1 check\(s\) passed' "$T/q6"           "UI auth-gated → the skipped UI check is not counted as passed"
+rc="$(smoke "$T/q7" SHIPIT_DEPLOY_URL="$U" SHIPIT_SMOKE_UI=1 PATH="$T/fakenode-ok:$PATH")"
+expect_grep '^not_run=$' "$T/gh_out"                "UI really ran → not_run empty"
+expect_grep 'runtime-smoke OK: 2 check\(s\) passed' "$T/q7" "UI really ran → counted, clean OK"
+expect_grep 'SHIPIT_SMOKE_UI_SKIP_FILE' "$ROOT/gates/ui-smoke.mjs" "ui-smoke.mjs writes the skip note on 401/403"
+
+# Tier scoping: the unauth job is not responsible for the authed tier, and the reverse.
+rc="$(smoke "$T/q8" SHIPIT_DEPLOY_URL="$U" SHIPIT_SMOKE_TIERS=http,ui,e2e "$NOTOK" SHIPIT_SMOKE_AUTH_PATHS=/)"
+expect_grep '^not_run=$' "$T/gh_out"                "TIERS=http,ui,e2e: authed is another job's, not reported as not run"
+rc="$(smoke "$T/q9" SHIPIT_DEPLOY_URL="$U" SHIPIT_SMOKE_TIERS=authed SHIPIT_SMOKE_AUTH_PATHS=/ SHIPIT_SMOKE_E2E_CMD="touch $T/E2E_RAN")"
+expect_grep 'runtime-smoke OK: 1 check\(s\) passed' "$T/q9" "TIERS=authed: only the authed path is checked"
+if [ -e "$T/E2E_RAN" ]; then bad "TIERS=authed must not run the E2E command"; else ok "TIERS=authed does not run the E2E command"; fi
+rc="$(smoke "$T/q10" SHIPIT_DEPLOY_URL="$U" SHIPIT_SMOKE_TIERS=authed "$NOTOK" SHIPIT_SMOKE_AUTH_PATHS=/)"
+expect_grep '^result=skipped$' "$T/gh_out"          "TIERS=authed with no token → skipped, not pass"
+expect_grep '^not_run=authed$' "$T/gh_out"          "TIERS=authed with no token → not_run=authed"
+
+# ── 2c. the token is reachable only from the environment-bound, default-branch job ──
+echo "runtime-smoke (token only in the environment-bound job)"
+WA="$ROOT/gates/ci-templates/runtime-smoke-authed.yml"
+code() { grep -v '^[[:space:]]*#' "$1"; }     # a workflow without its comment lines
+if code "$W" | grep -q 'secrets\.'; then bad "runtime-smoke.yml (deployment_status) must reference NO secret"; else ok "runtime-smoke.yml (deployment_status) references no secret"; fi
+expect_grep 'SHIPIT_SMOKE_TIERS: http,ui,e2e' "$W"  "runtime-smoke.yml runs only the unauthenticated tiers"
+dsbad=0
+for f in "$ROOT"/gates/ci-templates/*.yml "$ROOT"/.github/workflows/*.yml; do
+  if code "$f" | grep -Eq '^on:[[:space:]]*deployment_status|^[[:space:]]+deployment_status:' && code "$f" | grep -q 'secrets\.'; then
+    dsbad=1; bad "${f#"$ROOT"/}: a deployment_status workflow references a secret"; fi
+done; [ "$dsbad" = 0 ] && ok "no deployment_status workflow references a secret"
+n="$(grep -rlE 'SHIPIT_SMOKE_AUTH_TOKEN:[[:space:]]*\$\{\{' "$ROOT"/gates/ci-templates "$ROOT"/.github/workflows | wc -l | tr -d ' ')"
+if [ "$n" = 1 ] && grep -Eq 'SHIPIT_SMOKE_AUTH_TOKEN:[[:space:]]*\$\{\{ secrets\.SHIPIT_SMOKE_AUTH_TOKEN \}\}' "$WA"; then ok "the token is wired in exactly one workflow: runtime-smoke-authed.yml"; else bad "the token must be wired only in runtime-smoke-authed.yml (found in $n files)"; fi
+expect_grep '^[[:space:]]+workflow_run:' "$WA"      "authed workflow triggers on workflow_run (default-branch workflow file)"
+if code "$WA" | grep -Eq 'deployment_status:|pull_request'; then bad "authed workflow must not trigger on PR-controlled events"; else ok "authed workflow has no PR-controlled trigger"; fi
+# every job that mentions a secret must be bound to the smoke-authed environment
+unbound="$(code "$WA" | awk '
+  /^jobs:/ {in_jobs=1; next}
+  in_jobs && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (job != "" && sec && !envb) print job; job=$1; sec=0; envb=0; next }
+  in_jobs && /secrets\./ {sec=1}
+  in_jobs && /^    environment:[[:space:]]*smoke-authed[[:space:]]*$/ {envb=1}
+  END { if (job != "" && sec && !envb) print job }')"
+if [ -z "$unbound" ]; then ok "every job that reads a secret is bound to environment: smoke-authed"; else bad "job(s) read a secret without the environment: $unbound"; fi
+if code "$WA" | awk '/^  configured:/{f=1} /^  runtime-smoke-authed:/{f=0} f' | grep -Eq 'secrets\.|environment:'; then bad "the precheck job must hold no secret and no environment"; else ok "the precheck job holds no secret and no environment"; fi
+if code "$WA" | grep -A8 'id: target' | grep -q 'secrets\.'; then bad "the target-decision step must not hold the token"; else ok "the target-decision step runs before, and without, the token"; fi
+if code "$WA" | grep -Eq 'ref:[[:space:]]*\$\{\{[^}]*(head_sha|head_branch|deployment)'; then bad "authed workflow must not check out the deployed commit"; else ok "authed workflow checks out the default branch only"; fi
+
+# smoke-authed-target.sh: the decision, with gh stubbed
+G2="$ROOT/gates/smoke-authed-target.sh"
+MAIN_SHA="$(gitc rev-parse main)"
+mkdir -p "$T/ghbin2"
+cat > "$T/ghbin2/gh" <<'GH'
+#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+case "$*" in
+  *"/environments/"*) [ "${FAKE_ENV:-restricted}" = unreadable ] && exit 1
+       if [ "${FAKE_ENV:-restricted}" = open ]; then echo '{"name":"smoke-authed","deployment_branch_policy":null}'
+       else echo '{"name":"smoke-authed","deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'; fi ;;
+esac
+exit 0
+GH
+chmod +x "$T/ghbin2/gh"
+target() { # target <outfile> <sha> [VAR=val ...]
+  local out="$1" sha="$2"; shift 2
+  ( cd "$S" && : > "$T/gh_out" && : > "$T/gh2.log" && env PATH="$T/ghbin2:$PATH" GH_LOG="$T/gh2.log" GITHUB_OUTPUT="$T/gh_out" \
+      GITHUB_REPOSITORY=acme/widget SMOKE_SHA="$sha" SMOKE_DEFAULT_BRANCH=main SHIPIT_SMOKE_AUTH_ORIGIN=https://prod.example.com "$@" bash "$G2" ) >"$out" 2>&1; echo $?
+}
+rc="$(target "$T/t1" "$MAIN_SHA")"
+expect_rc 0 "$rc"                                   "target: commit on main + restricted environment → proceeds"
+expect_grep '^run=1$' "$T/gh_out"                   "target: run=1"
+expect_grep '^url=https://prod.example.com$' "$T/gh_out" "target: URL is the configured production origin"
+rc="$(target "$T/t2" "$PR_SHA")"
+expect_grep '^run=0$' "$T/gh_out"                   "target: a PR (preview) commit never gets the authed tier"
+expect_grep 'NOT RUN \(not a pass\).*not on main' "$T/t2" "target: preview refusal is reported as NOT RUN"
+if [ -s "$T/gh2.log" ]; then bad "target: a preview commit must be refused before any API call"; else ok "target: preview commit refused before any API call"; fi
+rc="$(target "$T/t3" "$MAIN_SHA" FAKE_ENV=open)"
+expect_rc 1 "$rc"                                   "target: environment open to every branch → job FAILS"
+expect_grep 'allows deployments from EVERY branch' "$T/t3" "target: says how to restrict the environment"
+expect_grep '^run=0$' "$T/gh_out"                   "target: open environment → token step does not run"
+rc="$(target "$T/t4" "$MAIN_SHA" FAKE_ENV=unreadable)"
+expect_grep 'UNVERIFIED' "$T/t4"                    "target: unreadable environment settings → says unverified, does not claim safe"
+if grep -q 'deployments' "$T/gh2.log" || grep -q 'deployments?' "$G2"; then bad "target: must not take the URL from deployment records"; else ok "target: never reads a URL from deployment records (forgeable)"; fi
+rc="$(target "$T/t5" "$MAIN_SHA" SHIPIT_SMOKE_AUTH_ORIGIN=)"
+expect_grep '^run=0$' "$T/gh_out"                   "target: no production origin configured → not run"
+expect_grep 'SHIPIT_SMOKE_AUTH_ORIGIN is not set' "$T/t5" "target: says to configure the origin"
+for o in 'http://prod.example.com' 'https://prod.example.com/path' 'https://user@evil.example.com' 'https://prod.example.com?x=1' 'https://a.example.com
+url=https://evil.example.com' 'https://$(id).example.com'; do
+  rc="$(target "$T/t6" "$MAIN_SHA" SHIPIT_SMOKE_AUTH_ORIGIN="$o")"
+  if grep -q '^run=0$' "$T/gh_out" && ! grep -q '^url=' "$T/gh_out"; then ok "target: rejects origin $(printf '%s' "$o" | head -1 | cut -c1-40)"; else bad "target: accepted bad origin: $o"; fi
+done
+rc="$(target "$T/t6" "$MAIN_SHA" SHIPIT_SMOKE_AUTH_ORIGIN='https://prod.example.com:8443/')"
+expect_grep '^url=https://prod.example.com:8443$' "$T/gh_out" "target: accepts host:port, trailing slash trimmed"
+rc="$(target "$T/t7" 'main; touch x')"
+expect_grep '^run=0$' "$T/gh_out"                   "target: a sha that is not a sha → not run"
+
+# ── 3. CI: locked installs only, least-privilege permissions (continued) ─────
 echo "workflows (no unlocked install, permissions)"
 for f in "$ROOT"/.github/workflows/*.yml "$ROOT"/gates/ci-templates/*.yml; do
   n="${f#"$ROOT"/}"
@@ -216,6 +343,12 @@ expect_grep 'gh CLI is not installed' "$T/p5" "missing gh is reported"
 
 newrepo; rc="$(env PATH="$T/ghbin:$PATH" GH_LOG="$T/gh.log" GH_BODY="$T/gh.body" bash "$I" "$T/target" >"$T/p6" 2>&1; echo $?)"
 expect_rc 0 "$rc" "plain install (no --protect) still exits 0"
+expect_grep 'New environment: smoke-authed' "$T/p6"          "installer prints the manual environment step"
+expect_grep 'ENVIRONMENT secret named SHIPIT_SMOKE_AUTH_TOKEN' "$T/p6" "installer says where the token must live"
+expect_grep 'Delete any REPOSITORY-level copy' "$T/p6"       "installer says to remove the repository-level secret"
+if [ -f "$T/target/.github/workflows/runtime-smoke-authed.yml" ] && grep -q 'bash .shipit-gates/smoke-authed-target.sh' "$T/target/.github/workflows/runtime-smoke-authed.yml" && [ -x "$T/target/.shipit-gates/smoke-authed-target.sh" ]; then
+  ok "installer installs the authed workflow and its target script"; else bad "installer did not install the authed workflow + target script"; fi
+if grep -v '^[[:space:]]*#' "$T/target/.github/workflows/runtime-smoke.yml" | grep -q 'secrets\.'; then bad "installed runtime-smoke.yml references a secret"; else ok "installed runtime-smoke.yml references no secret"; fi
 
 echo
 echo "passed: $pass   failed: $failn"

@@ -14,10 +14,15 @@
 #   <repo>/.shipit-gates/         gate scripts (*.sh, incl. check-docs-coverage.sh — the
 #                                 content-coverage docs gate) + ui-smoke.mjs + .version + smoke.conf
 #   <repo>/.github/workflows/     ci.yml + docs-check.yml + independent-review.yml + runtime-smoke.yml
-#                                 + security-review.yml (paths rewritten gates/ → .shipit-gates/)
+#                                 + runtime-smoke-authed.yml + security-review.yml (paths rewritten gates/ → .shipit-gates/)
 #   <repo>/.git/hooks/pre-push    → runs .shipit-gates/pre-push-checks.sh
 #   <repo>/.claude/settings.json  PreToolUse commit reminders — docs-sync + specialist-nudge
 #                                 (@architect/@designer summon) (jq-merged, idempotent)
+#
+# AUTHED SMOKE TIER needs one manual step the installer cannot do: create a GitHub
+# Environment `smoke-authed` restricted to the default branch and put the token there as the
+# environment secret SHIPIT_SMOKE_AUTH_TOKEN (never a repository secret). The installer
+# prints the steps. See gates/ci-templates/runtime-smoke-authed.yml.
 #
 # After install, edit <repo>/.shipit-gates/smoke.conf with the repo's critical routes so the
 # runtime-smoke workflow (fires on deployment_status) checks the live deploy, not just CI.
@@ -82,6 +87,10 @@ SHIPIT_SMOKE_PATHS=/                 # comma-separated paths to curl (fail on 5x
 SHIPIT_SMOKE_UI=0                    # 1 → also load the page in Playwright and assert it renders
 SHIPIT_SMOKE_SELECTOR=body           # selector that must be present for the UI check
 SHIPIT_SMOKE_E2E_CMD=                # optional full E2E suite, e.g. "npx playwright test"
+# Authed tier (optional, production only; needs the smoke-authed GitHub Environment, see
+# .github/workflows/runtime-smoke-authed.yml):
+#   SHIPIT_SMOKE_AUTH_ORIGIN   the production origin, e.g. https://app.example.com
+#   SHIPIT_SMOKE_AUTH_PATHS    paths curled with the Bearer token, e.g. /api/inbox=200
 CONF
     note ".shipit-gates/smoke.conf written (defaults — edit your critical routes)"
   else
@@ -109,7 +118,10 @@ if ! act "install .github/workflows/{ci,docs-check}.yml"; then
   for t in "$PLUGIN_ROOT"/gates/ci-templates/*.yml; do
     sed 's#gates/#.shipit-gates/#g' "$t" > "$REPO/.github/workflows/$(basename "$t")"
   done
-  note ".github/workflows/ (ci, docs-check, independent-review, runtime-smoke, security-review) ✓"
+  note ".github/workflows/ (ci, docs-check, independent-review, runtime-smoke, runtime-smoke-authed, security-review) ✓"
+  # A full install OVERWRITES the workflows. If the old runtime-smoke.yml carried a token
+  # line, it is gone now, on purpose: that job can be rewritten by a PR.
+  SMOKE_ENV_NOTE=1
 fi
 
 # 3. pre-push git hook (back up a pre-existing non-ShipIt hook). Resolve the hooks dir via
@@ -262,5 +274,23 @@ if [ "$PROTECT_RC" -ne 0 ]; then
   echo "Done, EXCEPT branch protection: main is NOT protected as requested (see above). Fix and re-run with --protect." >&2
   echo "Review + commit the new files in $REPO to activate the CI gates."
   exit 1
+fi
+if [ "${SMOKE_ENV_NOTE:-0}" = 1 ]; then
+  cat <<'NOTE'
+
+  MANUAL STEP, only if you use the AUTHED smoke tier (SHIPIT_SMOKE_AUTH_PATHS / _AUTH_CMD):
+  the installer cannot do this, and until it is done the token is not protected.
+    1. GitHub > Settings > Environments > New environment: smoke-authed
+    2. Deployment branches and tags > Selected branches and tags > add ONLY the default branch
+    3. Add the token as an ENVIRONMENT secret named SHIPIT_SMOKE_AUTH_TOKEN
+    4. Delete any REPOSITORY-level copy of that token (a repository secret is readable by
+       every workflow, including one a pull request adds or edits)
+  Why: runtime-smoke.yml runs the workflow file from the deployed commit, so a PR can rewrite
+  it. The token now lives only in runtime-smoke-authed.yml, which runs from the default
+  branch in a job bound to that environment. Not using the authed tier? Nothing to do.
+    5. In .shipit-gates/smoke.conf set SHIPIT_SMOKE_AUTH_ORIGIN to your production origin
+       (for example https://app.example.com). The token is only ever sent there.
+
+NOTE
 fi
 echo "Done. Review + commit the new files in $REPO to activate the CI gates."
