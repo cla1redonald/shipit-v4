@@ -486,8 +486,8 @@ This changes one roster decision in section 9. The infrastructure-setup role of 
 | **D8** (revised) | Holdouts as executable specs in a separate private repo (R3), with your minutes measured? | Yes. |
 | **D9** (revised) | Factory evals | Deferred until three runs exist (R17). |
 | **D10** | Add `devils-advocate` and the threat model to the line as set out in 16.3, and replace `devsecops` with a read-only `threat-model` agent? | Yes. |
-| **D11** | Run the hand pilot before building F1, with a stated stop rule? | Yes. It costs about $30 to $50 and a week, against several weeks of F1 to F3. |
-| **D12** | Make the reduced agent identity (R1) and the CI policy changes (R2) entry conditions for the first factory run? | Yes. Without them the gates can be switched off by the agent they judge. |
+| **D11** | Run the hand pilot before building F1, with a stated stop rule? | Yes. It costs about $30 to $50 and a week, against several weeks of F1 to F3. **Approved by Claire, 2026-12-05.** |
+| **D12** | Make the reduced agent identity (R1) and the CI policy changes (R2) entry conditions for the first factory run? | Yes. Without them the gates can be switched off by the agent they judge. **Approved by Claire, 2026-12-05.** |
 | **D13** | Quote $36 and cap $50 per run until three runs are measured (R16)? | Yes. |
 
 ### 16.5 Limits of this review
