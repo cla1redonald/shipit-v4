@@ -3,6 +3,7 @@
 **Date:** 2026-12-04
 **Status:** Proposed. Design only, nothing built. For Claire's review before any build work starts.
 **Revision 2 (2026-12-04):** section 15 adds 16 changes drawn from public factory practice, AI SDLC 400 and the bootcamp modules, plus decisions D8 and D9. Where it differs from sections 4 to 12, section 15 wins.
+**Revision 3 (2026-12-05):** section 16 records three independent reviews (architecture, adversarial, security). The shape of the line still holds, but the enforcement described in sections 4 to 15 does not hold as written, so section 16 wins where they differ. Decisions D8 to D13 are in 16.4.
 **Author:** Claire Donald (with Claude)
 **Builds on:** `2026-06-08-shipit-v4-architecture.md`, `2026-06-09-v4-improvement-plan.md`
 
@@ -222,7 +223,7 @@ One page, generated, in the PR body and at `docs/features/<slug>/factory-report.
 | S8 retro sweep (Haiku) | 1 | 0.3M | 10k | $0.04 |
 | **Total** | **~22** | **~18.8M** | **~660k** | **~$16** |
 
-**Err high (MANDATORY #1).** The wildcard is GREEN iterations: at the cap (5 per thread) each thread adds roughly $1, and a second review fix round adds about $1.50. **Medium: estimate $16, quote $25, hard cap $30.** Scaling: a Low feature (1 thread) ≈ $5, quote $8; a High feature (10 threads) ≈ $40, quote $60. These numbers are estimates from token assumptions, not measurements. The first three runs calibrate them from real usage (the ledger records actuals), and the Door 1 estimate formula is updated from the ledger, not from this table.
+**Err high (MANDATORY #1).** The wildcard is GREEN iterations: at the cap (5 per thread) each thread adds roughly $1, and a second review fix round adds about $1.50. **Medium: estimate $16, quote $25, hard cap $30.** Scaling: a Low feature (1 thread) ≈ $5, quote $8; a High feature (10 threads) ≈ $40, quote $60. These numbers are estimates built on token assumptions, and none of them has been measured. The first three runs calibrate them from real usage (the ledger records actuals), and the Door 1 estimate formula is updated from the ledger, not from this table.
 
 **On Max.** Run in a local session, this draws subscription quota instead of dollars. The dollar figure is still the right way to size it: a Medium run is a meaningful share of a usage window, and a failed run burns quota the same as a good one.
 
@@ -412,3 +413,83 @@ Internal material:
 - Rational Partners bootcamp modules 10 (multi-agent orchestration), 14 (reviewing AI code), 15 (test generation), 16 (quality guardrails), via Insights.
 
 Caveats: the open-source repos were read from their READMEs and posts only, and most are small, self-reported projects. Numbers attributed to Anthropic, Spotify and PostHog are those companies' own claims.
+
+---
+
+## 16. Revision 3: what three independent reviews change
+
+Added 2026-12-05. Three agents read the design cold, each with the doc and the repo and without my conclusions: `architect` (15 findings), `devils-advocate` (12 findings, verdict "needs rework") and a security threat model run through `devsecops` (15 findings). I checked the repo claims they cited before accepting them. Where this section and sections 4 to 15 disagree, this section wins.
+
+**The short version.** The shape of the line still holds, meaning the two doors, gates with ground truth and a ledger that earns autonomy. The enforcement does not hold as written, and all three reads found the same root cause for that. A PreToolUse hook is a string match inside the agent's own process, running as Claire, with her `gh` and `vercel` logins and every connector the session has. A hook like that can warn, but it cannot stop an agent that goes round it, and section 15 described several hooks as if they could. The design is not ready to build until the changes in 16.2 are in it.
+
+### 16.1 What was checked in the repo and confirmed
+
+| Claim | Where | Effect |
+|---|---|---|
+| `install-gates.sh --protect` sets no required status checks, zero required reviews and `enforce_admins=false` | `scripts/install-gates.sh:182-183` | Branch protection installed this way requires a PR and nothing else. |
+| CI installs with `npm ci \|\| npm install` | `.github/workflows/ci.yml:36` | Lifecycle scripts run, and a lockfile problem falls back to an unlocked install. |
+| The smoke job checks out the PR's commit, sources `gates/smoke.conf` from it and runs its commands with `bash -c` | `gates/ci-templates/runtime-smoke.yml:28,61`, `gates/runtime-smoke-test.sh:95,125` | A PR that edits `smoke.conf` runs its own shell in a job that can hold the smoke auth token. |
+| A commit-message token switches each gate off: `[no-test]`, `[no-review]`, `[no-smoke]`, `[no-docs]` | `gates/pre-push-checks.sh:82-91`, `.github/workflows/independent-review.yml:58` | A factory agent writes its own commit messages. |
+| Existing hooks allow when `jq` is missing | `gates/no-push-to-main.sh:22` | The guards fail open. |
+| Block-style hooks match only Bash and Write, Edit, MultiEdit | `hooks/hooks.json:5,14` | Read, Glob, Grep and MCP tools are not covered; `sed -i` or `tee` through Bash goes round a Write fence. |
+| The sensitive-path check resolves with `abspath` | `gates/block-sensitive-paths.sh:40` | A symlink inside the worktree reaches a denied path. |
+| `/tdd-build` has `@engineer` write the tests and then implement | `commands/tdd-build.md:18,28` | It breaks the rule that the test author is not the implementer, so it cannot be "the factory's thread recipe" as section 11 says. |
+| `install-gates.sh --update` does not add a new gate's CI job | `scripts/install-gates.sh:93-101` | New factory CI checks would not reach roami-hobbies by the route section 12 assumes. |
+
+The bypass commands the reviewers listed were reasoned from the code and not executed.
+
+### 16.2 Changes adopted
+
+| # | Change | Replaces or amends | Source |
+|---|---|---|---|
+| R1 | **Factory agents get a reduced identity.** A separate Claude config with no MCP connectors and an explicit tool list; a per-run GitHub token that can push `factory/*` branches and open PRs and cannot merge, administer or edit workflows; no Vercel token; a home directory without `~/.ssh`, `~/.config/gh` or cloud credentials; network limited to the model API, the package registry and the git remote. How this is done on a Mac (Claude Code's sandbox settings, a dedicated macOS user or a container) is an F0 spike. Hooks stay as early warnings and are described that way. | A9 as the main control; the "hook denies" wording in A1, A2, A3 | Security 1, 2, 10; adversarial 4 |
+| R2 | **CI policy that the PR cannot edit.** Policy checks run from the base branch through a repository ruleset; CODEOWNERS with required human review on `.github/`, `.shipit-gates/`, `.claude/`, `agents/`, `hooks/`, `CLAUDE.md`, `AGENTS.md`, lockfiles and `package.json` dependencies; escape-hatch tokens are invalid on `factory/*` branches; `--protect` is fixed to set real required checks with `enforce_admins=true`; `permissions: {}` at the top of every workflow with per-job minimums; actions pinned by SHA; `smoke.conf` read from the base branch. | Section 4 S5, section 7 ("flagged" becomes "refused") | Security 8, 11; architect 4 |
+| R3 | **Holdouts move off the build machine.** They are executable Playwright specs written at Door 1 by Claire or by a session with no factory identity, kept in a separate private repo that only the S6 job checks out. The factory is told pass or fail and a scenario ID, never the assertion text. Reruns per run are capped. The minutes Claire spends on the first five sets go in the ledger. | A1 storage and its read-deny hook; D8's "about ten minutes" | Architect 3; adversarial 1; security 4 |
+| R4 | **The evidence pack is built in CI.** The `factory-evidence` job reads job conclusions for the PR head SHA through the GitHub API and posts the Auto block as a sticky comment on every push and on `deployment_status`. No report file is committed. A skipped gate or one with nothing to check shows as unverified. The PR body holds only the Asserted block. | A5's committed report and HEAD stamp | Architect 7; security 9 |
+| R5 | **Gate receipts.** Every local gate runs through one wrapper, `scripts/factory-gate.sh <RUN_ID> <thread> <gate>`, which writes `{gate, exit, HEAD sha, time}` under the git common directory. A stop hook scoped to factory worktrees refuses a hand-back without a green receipt for the current HEAD, counts its own blocks and lets the agent stop with a red receipt after the limit. The JSON an agent returns to the workflow is used for routing only. | Section 6 "code checks their structured results"; A11 | Architect 2, 10 |
+| R6 | **One worktree per thread, reused.** Each thread gets a named branch and worktree (`factory/<RUN_ID>/<thread>`). RED, GREEN, REFACTOR and the checker all run there. Threads are sorted into dependency layers and layer N+1 branches from the integrated result of layer N. Integration happens in its own worktree. A bootstrap step installs dependencies and provides env. Hooks identify a factory agent by its worktree branch and read the manifest and freeze hashes from the git common directory. | Section 6 sketch; A13's state file location | Architect 1, 8, 11, 12 |
+| R7 | **Test integrity covers the whole test setup.** The freeze extends to runner config, setup files, mocks, fixtures and snapshots. The GREEN gate reads the runner's JSON report and checks that the exact RED test IDs ran and passed. The skip, only and todo grep stays. RED accepts "unresolved import of a file declared in this thread's manifest". Characterisation tests are frozen separately, and a thread that changes existing behaviour lists the pinned tests it expects to break. | A2 ("replaces the diff-and-grep check"), A15, the S3 RED gate | Adversarial 3; architect 9, 11 |
+| R8 | **Tighter criteria, and mutation score stops being a gate.** `spec-lint` rejects a `smoke:` tag on a criterion about data or behaviour and asks for `authed-smoke` or `e2e` with an asserted value. The S6 e2e suite is written at Door 1 before any code. Mutation score is reported only: it is never a gate and there is no post-GREEN round to raise it. | A4; S1 tags; S6 "generated" e2e | Adversarial 2 |
+| R9 | **Dependencies leave feature threads.** "Plus lockfiles" is dropped from the scope fence. Any dependency change is one serial thread at High tier with human approval. Installs use `npm ci --ignore-scripts` with a named allowlist of scripts, and the `npm install` fallback goes. Dependency bumps are not eligible for L1. | A3; section 10 L1 | Security 7, 13; adversarial 10 |
+| R10 | **An environment contract per repo.** Before a repo can host a factory run: the preview database is a separate project or branch with synthetic data, proven by a CI check that fails on a production host or key in the preview environment; the smoke user owns only throwaway rows; worktree env provisioning is defined. Write-path smoke is forbidden without it. Incident issues carry status, route and error class, never response bodies. | Section 4 S6, S7 | Adversarial 5; security 14 |
+| R11 | **Untrusted text is quarantined.** Build agents have no web fetch. Issue bodies, CI logs, PR comments and production error text reach the line only through a no-tools reader that returns schema-checked fields. The triage agent sees scrubbed fingerprints. The retro auto-sweep is off in factory sessions and factory learnings are proposals only. | A10; S5 fix loop | Security 5, 6 |
+| R12 | **Door 1 moves after the plan.** `/gameplan`, `plan-lint` and the architect review run inline before Door 1, so the estimate uses the real thread count and a redesign is a Door 1 outcome. The workflow starts at S3 from the committed `threads.json`. | Section 4 S1, S2 | Architect 6 |
+| R13 | **Someone owns the run after the PR opens.** `/factory --resume <RUN_ID>` watches checks and deployment status and does the parking, since CI cannot create a FocusBoard card. The ledger becomes append-only event files with rows derived at read time, as `learning-audit.sh` does. Anything used to unlock autonomy (reverts, agreement) is computed from GitHub history. | Section 10 ledger; A7 | Architect 5; security 13 |
+| R14 | **Risk tier by allowlist, in CI.** The tier is computed from a base-branch policy file. Anything not on an explicit Low list is Medium or High. A "tests only" PR fails Low if production code gains an import from a test, docs or scripts path. Tier is counted across a feature, so slicing does not lower it. | A6 | Security 12 |
+| R15 | **A ladder that can be argued for.** Evidence is per repo. L1 covers docs-only and a narrowed tests-only. Unlock needs at least 30 Low PRs with zero misses and a shadow sample that includes PRs Claire rejected. Any change to the model, an agent, the workflow or a guard resets the repo to L0. L2 is restated in A6's tier terms when L1 has data. | Section 10; A7 | Adversarial 6; security 13 |
+| R16 | **Cost: cap per run, quoted higher until measured.** The cap applies to a RUN_ID across every invocation, and each resume needs a fresh approval. In-run limits are output tokens, iterations and tool calls, since nothing in the line can see dollars; dollar actuals come from a transcript parse after the run. The $18 estimate left out characterisation tests, stop-hook retries, the docs agent and the designer review, and assumed an optimistic cache share. Until three runs are measured: **quote $36, cap $50.** A monthly line is added for preview databases, Actions minutes and model rate limits. | Section 8; 15.4; A12's token allowance | Adversarial 8, 9; architect 15; security 15 |
+| R17 | **Prove it by hand first, and build less.** Before F1: three real changes in roami-hobbies, with Claire writing spec, tagged criteria and holdouts, a minimal plan, RED, GREEN and one reviewer run by hand, a stopwatch on her minutes, and three comparable direct builds as the baseline. Budget about $30 to $50. Stop if the factory route does not beat the direct route on her minutes. Deferred until three factory runs exist: A8, A10, D9, L2, the mutation gate and A12's token budgets. F2 uses one review lens and a verifier. | Section 12; 15.4 | Adversarial 7, 11; architect 15 |
+| R18 | **Loose ends.** The workflow opens the PR and the watcher in R13 owns fixes, so A16 is withdrawn. The plugin's `/ship` is renamed, since it collides with the built-in command. `/tdd-build` is rewritten to split author and implementer, or dropped as the recipe. Skill dedupe moves from F4 to F0. `install-gates.sh` gains a `--factory` path. "Worktree merges cannot conflict by design" is withdrawn: file disjointness does not stop a changed type in one thread breaking another. A fence hit can request a recorded plan amendment, and fence-hit rate is a ledger column. | A16; sections 11, 12; S2 | Architect 13, 14; adversarial 10 |
+
+One wording correction in section 15: "What the research confirmed" should read "what the research is consistent with". The outside sources show that other teams arrived at a similar shape, which is not evidence that the shape works.
+
+### 16.3 Which reviewers belong inside the factory
+
+A reviewer belongs in the line where its output is either checked by code or put in front of Claire at a door. One whose opinion alone would pass or fail a run stays out, which is the rule sections 4 and 15.2 already apply to the diff reviewers.
+
+| Reviewer | In the line? | Where | Why |
+|---|---|---|---|
+| `architect` | Yes, every run | Before Door 1, on the plan (R12) | Already in the design at S2. Its findings today were mostly about what the primitives can and cannot do, which is what a plan needs checking for. |
+| `devils-advocate` | Yes, every run | Before Door 1, on spec, plan and holdouts together. Its findings go to Claire as part of what she approves. | Today it found the correlated-error problem (test author, checker and engineer are the same model reading the same spec, so a shared misreading passes all three) and the weak tags, both of which are spec faults, and a spec fault is cheapest to catch before any code exists. It is not used on the diff, where it has no ground truth. This run used 68k tokens, under $1. |
+| Security threat model | Yes, in two places | (a) Before Door 1 on any plan that the risk-tier policy rates High. (b) On every change to the factory itself: hooks, guards, workflow, CI policy. | Per-run security is mostly code checks (tier, path gate, dependency rule) plus the S4 security lens with proof by test. The threat model earns its cost on High plans and on changes to the controls. Today's read used 95k tokens. |
+| `claudeisms-reviewer` | No | | The factory's output is code, and its report is rendered by code. |
+| Cross-model review | Already in | S5 | Unchanged, with the spec passed in (A14). |
+
+This changes one roster decision in section 9. The infrastructure-setup role of `devsecops` still goes, but a read-only `threat-model` agent replaces it in the plugin, written around the brief that produced today's findings.
+
+### 16.4 Build plan and decisions after Revision 3
+
+**F0 now carries:** enable the plugin; fix `--protect`; three spikes (does a plugin ship a named workflow, do hooks fire for workflow subagents and with what `cwd`, how do workflow worktrees behave); the identity spike for R1; the environment contract for roami-hobbies (R10); skill dedupe. **Then the hand-run pilot (R17), and a stop or go decision on its numbers.** F1 onward is replanned from the pilot.
+
+| # | Decision | Recommendation |
+|---|---|---|
+| **D8** (revised) | Holdouts as executable specs in a separate private repo (R3), with your minutes measured? | Yes. |
+| **D9** (revised) | Factory evals | Deferred until three runs exist (R17). |
+| **D10** | Add `devils-advocate` and the threat model to the line as set out in 16.3, and replace `devsecops` with a read-only `threat-model` agent? | Yes. |
+| **D11** | Run the hand pilot before building F1, with a stated stop rule? | Yes. It costs about $30 to $50 and a week, against several weeks of F1 to F3. |
+| **D12** | Make the reduced agent identity (R1) and the CI policy changes (R2) entry conditions for the first factory run? | Yes. Without them the gates can be switched off by the agent they judge. |
+| **D13** | Quote $36 and cap $50 per run until three runs are measured (R16)? | Yes. |
+
+### 16.5 Limits of this review
+
+The three reviewers are Claude models reading one document, so they share blind spots with its author. Several findings rest on how Claude Code primitives behave (hook input for subagents, workflow worktrees, whether a stop hook can see agent type), which nobody has tested; those are the F0 spikes. The bypasses were reasoned from code and not run. The review cost about 260k tokens across the three agents.
