@@ -51,6 +51,20 @@ expect_rc 0 "$(run_block "$R/sub/notes.txt")"       "ordinary repo file allowed"
 expect_rc 0 "$(run_block "$R/sub/.env.local")"      "real .env inside the repo allowed"
 expect_rc 0 "$(run_block "$R/new/dir/file.ts")"     "not-yet-existing path allowed"
 expect_rc 2 "$(run_block "$R/innocent.txt" "$T/bin-bare")" "symlink target still blocked with neither jq nor python3"
+# ".." after a symlink: the OS and a string-normalising writer disagree, so both readings count
+mkdir -p "$R/sub/deep"; ln -s "$R/sub/deep" "$T/elsewhere/lnk"; mkdir -p "$H/.gnupg"
+expect_rc 2 "$(run_block "$R/sshdir/../.gnupg/x")"                    "link/.. whose REAL reading is ~/.gnupg is blocked"
+expect_rc 2 "$(run_block "$T/elsewhere/lnk/../../home/.ssh/config")"  "link/.. whose LEXICAL reading is ~/.ssh is blocked"
+expect_rc 2 "$(run_block "$R/nonexist/../../home/.ssh/config")"       "not-yet-existing dir + .. into ~/.ssh is blocked"
+expect_rc 0 "$(run_block "$R/sub/../sub/notes.txt")"                  "harmless .. inside the repo allowed"
+# jq present but no python3: the pure-bash resolver, which refuses ".." outright
+mkbin "$T/bin-nopy" $BASICS jq
+expect_rc 2 "$(run_block "$R/innocent.txt" "$T/bin-nopy")"            "no python3: bash resolver still follows the file symlink"
+expect_rc 2 "$(run_block "$R/sshdir/new_key" "$T/bin-nopy")"          "no python3: bash resolver still follows the dir symlink"
+expect_rc 2 "$(run_block "$R/nonexist/../../home/.ssh/config" "$T/bin-nopy")" "no python3: a path with .. fails closed"
+expect_rc 2 "$(run_block "$R/sub/../sub/notes.txt" "$T/bin-nopy")"    "no python3: even a harmless .. fails closed (cannot be resolved safely)"
+expect_rc 0 "$(run_block "$R/sub/notes.txt" "$T/bin-nopy")"           "no python3: ordinary repo file allowed"
+expect_rc 0 "$(run_block "$R/sub/.env.local" "$T/bin-nopy")"          "no python3: in-repo .env allowed"
 
 # ── 5. jq missing ─────────────────────────────────────────────────────────────
 echo "jq missing: blocking gates do not fail open"
