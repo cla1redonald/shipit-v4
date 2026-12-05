@@ -7,8 +7,19 @@ name: Runtime smoke-test
 # the DEPLOYED artifact: HTTP (curl) + the rendered UI (Playwright) + an optional E2E suite.
 #
 # Per-repo config: gates/smoke.conf (SHIPIT_SMOKE_PATHS / _UI / _SELECTOR / _E2E_CMD).
-# No config → nothing to check → skips. The gate honours a [no-smoke] commit override.
+# The gate honours a [no-smoke] commit override.
 # NOTE: the installer rewrites the gate paths below into the repo's local gate dir.
+#
+# TRUST BOUNDARY: smoke.conf is SOURCED as shell and can name commands to run
+# (SHIPIT_SMOKE_AUTH_CMD / SHIPIT_SMOKE_E2E_CMD), in a job that may hold
+# SHIPIT_SMOKE_AUTH_TOKEN. A preview deploy of a PR fires this workflow too, so the config,
+# the gate scripts and any E2E suite are taken from the DEFAULT BRANCH, never from the
+# deployed commit. A PR that edits smoke.conf (or the gate, or the E2E tests) changes
+# nothing here until it is merged. The deployed sha is used only as DATA: the URL to hit and
+# the commit range scanned for [no-smoke]. Do not change the checkout ref to the deployed sha.
+#
+# NOT RUN is not PASS: a missing smoke.conf, a [no-smoke] override, or zero checks raise a
+# warning annotation and a "NOT RUN" job summary, and the final step is named accordingly.
 
 on: deployment_status
 
@@ -25,13 +36,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event.deployment_status.deployment.sha }}
+          # The trusted side: default branch, NOT the deployed sha (see TRUST BOUNDARY).
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
-      - name: Inspect smoke config
+      - name: Inspect smoke config (from the default branch)
         id: conf
         run: |
           if [ ! -f gates/smoke.conf ]; then
-            echo "No gates/smoke.conf — runtime-smoke has nothing to check. Skipping."
+            echo "::warning::runtime-smoke NOT RUN (not a pass): no gates/smoke.conf on the default branch, so this deploy was not smoke-tested."
+            printf '### Runtime smoke: NOT RUN (this is not a pass)\n\nNo `gates/smoke.conf` on the default branch. Nothing was checked against the deploy.\n' >> "$GITHUB_STEP_SUMMARY"
             echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "skip=0" >> "$GITHUB_OUTPUT"
@@ -51,12 +65,21 @@ jobs:
         run: npm i playwright && npx playwright install --with-deps chromium
 
       - name: Smoke-test the live deploy
+        id: smoke
         if: steps.conf.outputs.skip == '0'
         env:
           SHIPIT_DEPLOY_URL: ${{ github.event.deployment_status.environment_url }}
+          # The deployed commit, as data only: the [no-smoke] scan reads its messages.
+          SHIPIT_SMOKE_BASE: origin/${{ github.event.repository.default_branch }}
+          SHIPIT_SMOKE_HEAD: ${{ github.event.deployment_status.deployment.sha }}
           # Optional authed tier (data correctness): create a low-privilege test
           # token in the app, store it as a repo secret, and uncomment:
           # SHIPIT_SMOKE_AUTH_TOKEN: ${{ secrets.SHIPIT_SMOKE_TOKEN }}
         run: |
           set -a; . gates/smoke.conf; set +a
           bash gates/runtime-smoke-test.sh
+
+      # A green tick on the job must not read as "smoke passed" when nothing ran.
+      - name: "Result: NOT RUN (not a pass)"
+        if: steps.conf.outputs.skip == '1' || steps.smoke.outputs.result == 'skipped'
+        run: echo "::warning::runtime-smoke did not check this deploy. See the job summary for why."

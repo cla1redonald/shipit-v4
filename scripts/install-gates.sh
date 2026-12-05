@@ -6,7 +6,9 @@
 #   --update    refresh ONLY the .shipit-gates/ scripts to this plugin version (the propagation
 #               path for a gate fix); leaves CI workflows, pre-push, settings.json, smoke.conf
 #   --dry-run   print the actions, change nothing
-#   --protect   also enable branch protection on main via gh (needs repo admin)
+#   --protect   also enable branch protection on main via gh (needs repo admin): a PR plus
+#               the required checks `review`, `docs-sync`, `Test, Typecheck & Build`, admins
+#               included. Verified by reading it back; exits 1 if it could not be set.
 #
 # Installs (copy + version stamp — stable if the plugin moves; drift is detectable):
 #   <repo>/.shipit-gates/         gate scripts (*.sh, incl. check-docs-coverage.sh — the
@@ -175,18 +177,90 @@ if ! act "merge specialist-nudge → .claude/settings.json"; then
 fi
 
 # 5. optional branch protection on main
+#    Requires a PR AND the named status checks, and applies to admins too. It then READS
+#    THE PROTECTION BACK and compares, so "enabled ✓" is a verified end state, not "the
+#    command did not error". Any failure is reported and makes the installer exit 1.
+#      SHIPIT_REQUIRED_CHECKS          check contexts, separated by "|"
+#                                      (default: review|docs-sync|Test, Typecheck & Build)
+#      SHIPIT_PROTECT_ENFORCE_ADMINS   1 (default) = admins are held to the checks too;
+#                                      0 = admins can still merge past a red check
+#    required_approving_review_count stays 0 on purpose: on a solo repo nobody else can
+#    approve, and the independent `review` check is the second pair of eyes.
+PROTECT_RC=0
 if [ "$PROTECT" = 1 ]; then
-  if ! act "enable branch protection on main (gh)"; then
-    if command -v gh >/dev/null 2>&1; then
-      slug="$(git -C "$REPO" remote get-url origin 2>/dev/null | sed -E 's#.*github.com[:/]([^/]+/[^/.]+)(\.git)?#\1#')"
-      if [ -n "$slug" ]; then
-        gh api -X PUT "repos/$slug/branches/main/protection" -f 'required_pull_request_reviews.required_approving_review_count=0' \
-          -F 'enforce_admins=false' -F 'restrictions=' -F 'required_status_checks=' >/dev/null 2>&1 \
-          && note "branch protection on main enabled ✓" \
-          || echo "  ! could not set branch protection (needs admin) — set it in repo settings" >&2
+  # |-separated, because a check context can contain a comma ("Test, Typecheck & Build")
+  CHECKS="${SHIPIT_REQUIRED_CHECKS:-review|docs-sync|Test, Typecheck & Build}"
+  ENFORCE_ADMINS=true; [ "${SHIPIT_PROTECT_ENFORCE_ADMINS:-1}" = 0 ] && ENFORCE_ADMINS=false
+  protect_fail() { echo "  ! branch protection NOT set: $*" >&2; PROTECT_RC=1; }
+
+  contexts_json="$(printf '%s' "$CHECKS" | jq -R \
+    'split("|") | map(gsub("^\\s+|\\s+$";"")) | map(select(length>0)) | unique' 2>/dev/null)" || contexts_json=""
+  payload="$(jq -n --argjson contexts "${contexts_json:-[]}" --argjson admins "$ENFORCE_ADMINS" '{
+      required_status_checks: { strict: false, contexts: $contexts },
+      enforce_admins: $admins,
+      required_pull_request_reviews: { required_approving_review_count: 0 },
+      restrictions: null
+    }' 2>/dev/null)" || payload=""
+
+  if [ -z "$contexts_json" ] || [ -z "$payload" ]; then
+    protect_fail "jq is required to build the request"
+  elif [ "$(printf '%s' "$contexts_json" | jq 'length')" -eq 0 ]; then
+    protect_fail "no required checks given (a protection with zero checks only requires a PR)"
+  else
+    # A required check that no workflow in the repo ever reports would block every PR
+    # forever, so refuse rather than half-apply.
+    missing=""
+    while IFS= read -r ctx; do
+      [ -n "$ctx" ] || continue
+      found=0
+      for wf in "$REPO"/.github/workflows/*.yml "$REPO"/.github/workflows/*.yaml; do
+        [ -f "$wf" ] || continue
+        if CTX="$ctx" awk '
+            { line=$0; sub(/[ \t]+#.*$/, "", line); sub(/[ \t]+$/, "", line) }
+            line ~ /^  [^ ]/ && line == "  " ENVIRON["CTX"] ":" { ok=1 }           # job id
+            line ~ /^    name:/ { v=line; sub(/^    name:[ \t]*/, "", v); gsub(/^["\047]|["\047]$/, "", v); if (v == ENVIRON["CTX"]) ok=1 }
+            END { exit ok ? 0 : 1 }' "$wf"; then found=1; break; fi
+      done
+      [ "$found" = 1 ] || missing="$missing${missing:+, }$ctx"
+    done < <(printf '%s' "$contexts_json" | jq -r '.[]')
+
+    slug="$(git -C "$REPO" remote get-url origin 2>/dev/null | sed -E 's#.*github.com[:/]([^/]+/[^/]+)$#\1#; s#\.git$##')"
+    if [ "$DRY" = 1 ]; then
+      echo "  [dry-run] PUT repos/${slug:-<no origin>}/branches/main/protection with:"
+      printf '%s\n' "$payload" | sed 's/^/    /'
+      [ -n "$missing" ] && echo "  [dry-run] ! would REFUSE: no workflow in the repo reports: $missing"
+    elif [ -n "$missing" ]; then
+      protect_fail "no workflow in $REPO/.github/workflows reports these checks: $missing. Requiring them would block every PR. Install the workflows, or set SHIPIT_REQUIRED_CHECKS."
+    elif ! command -v gh >/dev/null 2>&1; then
+      protect_fail "the gh CLI is not installed"
+    elif [ -z "$slug" ] || ! printf '%s' "$slug" | grep -Eq '^[^/ ]+/[^/ ]+$'; then
+      protect_fail "could not work out owner/repo from the origin remote"
+    else
+      if ! err="$(printf '%s' "$payload" | gh api -X PUT "repos/$slug/branches/main/protection" \
+                   -H 'Accept: application/vnd.github+json' --input - 2>&1 >/dev/null)"; then
+        protect_fail "GitHub refused the request for $slug (needs repo admin; private repos need a paid plan): $(printf '%s' "$err" | head -3 | tr '\n' ' ')"
+      else
+        # Verify the END STATE with a fresh read (never trust a PUT that merely did not error).
+        got="$(gh api "repos/$slug/branches/main/protection" 2>/dev/null)" || got=""
+        got_ctx="$(printf '%s' "$got" | jq -c '[.required_status_checks.contexts[]?] | unique' 2>/dev/null)"
+        got_admins="$(printf '%s' "$got" | jq -r '.enforce_admins.enabled // false' 2>/dev/null)"
+        want_ctx="$(printf '%s' "$contexts_json" | jq -c 'unique')"
+        if [ "$got_ctx" = "$want_ctx" ] && [ "$got_admins" = "$ENFORCE_ADMINS" ]; then
+          note "branch protection on main verified ✓ ($slug)"
+          note "  required checks: $(printf '%s' "$want_ctx" | jq -r 'join(" · ")')"
+          note "  enforce_admins: $ENFORCE_ADMINS · PR required · approvals required: 0"
+          note "  (the checks only report once the workflows are committed on main)"
+        else
+          protect_fail "the request was accepted but the read-back does not match (wanted checks $want_ctx, admins=$ENFORCE_ADMINS; got checks ${got_ctx:-<unreadable>}, admins=${got_admins:-<unreadable>})"
+        fi
       fi
     fi
   fi
 fi
 
+if [ "$PROTECT_RC" -ne 0 ]; then
+  echo "Done, EXCEPT branch protection: main is NOT protected as requested (see above). Fix and re-run with --protect." >&2
+  echo "Review + commit the new files in $REPO to activate the CI gates."
+  exit 1
+fi
 echo "Done. Review + commit the new files in $REPO to activate the CI gates."

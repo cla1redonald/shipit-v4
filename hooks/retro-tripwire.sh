@@ -20,6 +20,8 @@ MARKER_DIR="${SHIPIT_RETRO_DIR:-$HOME/.claude/shipit-retro}"
 
 # Read the Stop-hook JSON from stdin.
 input="$(cat)"
+# No jq → fields come back empty and we fall through to exit 0. Fail-open by design: a
+# Stop hook that blocked would wedge every turn (AGENTS.md learning, 2026-06-08).
 have_jq=1; command -v jq >/dev/null 2>&1 || have_jq=0
 
 get() { # get <jq-path>  (falls back to empty)

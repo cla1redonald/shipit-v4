@@ -15,7 +15,7 @@
 set -uo pipefail
 
 [ -n "${SHIPIT_IN_SWEEP:-}" ] && exit 0                         # recursion guard
-command -v jq >/dev/null 2>&1 || exit 0
+command -v jq >/dev/null 2>&1 || exit 0   # fail-open by design: a reminder/nudge, never a blocking gate
 command -v claude >/dev/null 2>&1 || exit 0
 
 DIR="${SHIPIT_RETRO_DIR:-$HOME/.claude/shipit-retro}"

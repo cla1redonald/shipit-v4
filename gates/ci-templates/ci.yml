@@ -9,12 +9,18 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege: this job only reads the code. No write scopes for PR-controlled scripts.
+permissions:
+  contents: read
+
 jobs:
   ci:
     name: Test, Typecheck & Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # npm scripts from the PR run below; leave no token on disk
 
       - name: Detect package.json
         id: pkg
@@ -33,7 +39,15 @@ jobs:
 
       - name: Install dependencies
         if: steps.pkg.outputs.exists == 'true'
-        run: npm ci || npm install   # ci needs a lockfile; fall back to install
+        # Locked installs ONLY. There is deliberately no `npm install` fallback: an unlocked
+        # install resolves whatever is newest at run time, so CI would test (and run the
+        # install scripts of) dependencies nobody reviewed. No lockfile → fail with a fix.
+        run: |
+          if [ ! -f package-lock.json ] && [ ! -f npm-shrinkwrap.json ]; then
+            echo "::error::package.json has no package-lock.json. Run 'npm install' locally and commit the lockfile; CI will not do an unlocked install."
+            exit 1
+          fi
+          npm ci
 
       - name: Test
         if: steps.pkg.outputs.exists == 'true'
