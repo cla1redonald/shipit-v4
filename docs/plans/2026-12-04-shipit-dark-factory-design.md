@@ -4,6 +4,7 @@
 **Status:** Proposed. Design only, nothing built. For Claire's review before any build work starts.
 **Revision 2 (2026-12-04):** section 15 adds 16 changes drawn from public factory practice, AI SDLC 400 and the bootcamp modules, plus decisions D8 and D9. Where it differs from sections 4 to 12, section 15 wins.
 **Revision 3 (2026-12-05):** section 16 records three independent reviews (architecture, adversarial, security). The shape of the line still holds, but the enforcement described in sections 4 to 15 does not hold as written, so section 16 wins where they differ. Decisions D8 to D13 are in 16.4.
+**Revision 4 (2026-12-06):** section 17 records what changes after the gate fixes in v4.1.0 and the first three installs. Signed-in smoke checks now run on production only, so they cannot be evidence at Door 2. Section 17 wins where it differs from sections 4 to 16. Decision D14 is in 17.3.
 **Author:** Claire Donald (with Claude)
 **Builds on:** `2026-06-08-shipit-v4-architecture.md`, `2026-06-09-v4-improvement-plan.md`
 
@@ -493,3 +494,52 @@ This changes one roster decision in section 9. The infrastructure-setup role of 
 ### 16.5 Limits of this review
 
 The three reviewers are Claude models reading one document, so they share blind spots with its author. Several findings rest on how Claude Code primitives behave (hook input for subagents, workflow worktrees, whether a stop hook can see agent type), which nobody has tested; those are the F0 spikes. The bypasses were reasoned from code and not run. The review cost about 260k tokens across the three agents.
+
+## 17. Revision 4: signed-in smoke runs on production only
+
+Added 2026-12-06, after gates v4.1.0 (PRs #36 and #37) and installs on focusboard, proveit and rp-presenter-screening.
+
+### 17.1 What changed in the gates
+
+Section 16.1 recorded that the smoke job ran a PR's own `smoke.conf` in a job that could hold the smoke token. Fixing that showed the problem was wider. A `deployment_status` run uses the workflow file from the commit being deployed, so on a preview deploy the PR controls `runtime-smoke.yml` itself. Reading `smoke.conf` from the base branch (part of R2) does not help when the PR can rewrite the workflow that does the reading.
+
+v4.1.0 therefore splits the check in two:
+
+| Tier | Workflow | Runs on | Holds a secret? |
+|---|---|---|---|
+| Signed-out routes and UI | `runtime-smoke.yml` (`deployment_status`) | Preview and production | No. The file references no secret and no environment, and a test fails the build if one is added. |
+| Signed-in routes | `runtime-smoke-authed.yml` (`workflow_run`, so always the default branch's copy) | Production only | Yes, in the GitHub environment `smoke-authed`, limited to `main`. A guard script refuses any target except the configured production origin. |
+
+A tier that was asked for and did not run is reported as "NOT RUN" or "PASS (partial)", never as a pass.
+
+The signed-in tier passed on a real focusboard deploy, against production (three API routes, the OAuth flow and the AI route), and the signed-out tier passed on a real proveit deploy. An attempt by a PR to read the token is not proven. It was reasoned from GitHub's documentation and not run.
+
+### 17.2 What this changes in the line
+
+| Where | As written | Now |
+|---|---|---|
+| S6 Preview verify | The preview deploy is checked against the spec's `smoke:` and `authed-smoke` criteria | Only `smoke:` criteria and the signed-out UI tier run on a preview. `authed-smoke` criteria do not run before merge. |
+| S6 blind spot fix | Put a Vercel protection-bypass secret in CI for the smoke job | Not as written. That job runs a workflow file the PR controls, so the bypass secret would be readable by the PR. Until 17.3 is settled, UI criteria on a protected preview stay "unverified on preview". |
+| Door 2 report (section 7, R4) | Each criterion maps to its evidence | `authed-smoke` rows read "runs after merge, on production". They are unverified at Door 2 and the report says so in red. |
+| S1 tags and `spec-lint` (R8) | A criterion about data or behaviour takes `authed-smoke` or `e2e` | It takes `e2e`. `authed-smoke` stays a valid tag, but it now means "checked on production after merge", so a criterion that must be proven before Door 2 cannot use it. |
+| S7 Production verify | Smoke on the production deploy | S7 is now the first point where signed-in behaviour is checked on a deployed artifact, so more depends on the incident path (A10) and the rollback (D4) than sections 4 and 15 assumed. |
+| Autonomy ladder (section 10) | L1 auto-merges when required checks and preview smoke are green | A change whose criteria include `authed-smoke` is not eligible for auto-merge, because its signed-in behaviour has no pre-merge evidence from a deploy. |
+
+### 17.3 Signed-in checks on a preview
+
+There are two routes, and neither has been built or tested.
+
+1. **Leave it as it is.** Signed-in behaviour is proven before merge by `e2e` in CI against a local build, and on production after merge. This costs nothing to build, but it misses a break that only shows on the deployed runtime behind sign-in. focusboard has had that kind of break, where a runtime adapter the tests bypass fails only once deployed. It would be caught at S7, after merge.
+2. **A preview-only signed-in tier.** This adds a second `workflow_run` job, from the default branch, with its own environment holding a preview bypass secret and a throwaway preview user. The preview runs the PR's code, so that code receives whatever the job sends it. The credential must therefore be worth nothing outside the preview, which means a separate preview database with synthetic data. That is the environment contract in R10. Without R10 this route leaks a real credential to PR code.
+
+| # | Decision | Recommendation |
+|---|---|---|
+| **D14** | Accept signed-in checks after merge only for the pilot (route 1), and revisit route 2 once a repo meets R10? | Yes. Route 2 depends on R10, which no repo meets today. **Approved by Claire, 2026-12-06.** |
+
+### 17.4 What the installs showed about pilot repos
+
+- **rp-presenter-screening** (the pilot repo Claire chose after Revision 3, in place of roami-hobbies in D6 and R17) deploys by hand with `vercel deploy --prod` and `gcloud`. GitHub has no deployment record for it, so no `deployment_status` event fires and S6 and S7 cannot run as designed. It has a by-hand smoke script instead. A factory run there first needs Vercel's Git integration connected and a decision on how a check signs in, since its reviewer app only has Google sign-in.
+- **Private client repos.** The two model review workflows send changed files to GitHub Models. They were left out of rp-presenter-screening until Claire decides whether a Rational Partners repo's code may go there. The cross-model review the line relies on at S5 is therefore missing on the pilot repo.
+- **Branch protection on a private repo** needs a paid GitHub plan. `main` on rp-presenter-screening now requires `check` and `docs-sync`, with the rules applied to admins.
+
+**F0 now also carries:** Vercel Git integration and a sign-in route for checks on the pilot repo; the model review decision for private client repos.
