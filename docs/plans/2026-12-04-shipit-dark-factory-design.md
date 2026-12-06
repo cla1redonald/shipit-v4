@@ -4,7 +4,7 @@
 **Status:** Proposed. Design only, nothing built. For Claire's review before any build work starts.
 **Revision 2 (2026-12-04):** section 15 adds 16 changes drawn from public factory practice, AI SDLC 400 and the bootcamp modules, plus decisions D8 and D9. Where it differs from sections 4 to 12, section 15 wins.
 **Revision 3 (2026-12-05):** section 16 records three independent reviews (architecture, adversarial, security). The shape of the line still holds, but the enforcement described in sections 4 to 15 does not hold as written, so section 16 wins where they differ. Decisions D8 to D13 are in 16.4.
-**Revision 4 (2026-12-06):** section 17 records what changes after the gate fixes in v4.1.0 and the first three installs. Signed-in smoke checks now run on production only, so they cannot be evidence at Door 2. Section 17 wins where it differs from sections 4 to 16. Decision D14 is open.
+**Revision 4 (2026-12-06):** section 17 records what changes after the gate fixes in v4.1.0 and the first three installs. Signed-in smoke checks now run on production only, so they cannot be evidence at Door 2. Section 17 wins where it differs from sections 4 to 16. Decision D14 is in 17.3.
 **Author:** Claire Donald (with Claude)
 **Builds on:** `2026-06-08-shipit-v4-architecture.md`, `2026-06-09-v4-improvement-plan.md`
 
@@ -534,7 +534,7 @@ There are two routes, and neither has been built or tested.
 
 | # | Decision | Recommendation |
 |---|---|---|
-| **D14** | Accept signed-in checks after merge only for the pilot (route 1), and revisit route 2 once a repo meets R10? | Yes. Route 2 depends on R10, which no repo meets today. **Not yet decided.** |
+| **D14** | Accept signed-in checks after merge only for the pilot (route 1), and revisit route 2 once a repo meets R10? | Yes. Route 2 depends on R10, which no repo meets today. **Approved by Claire, 2026-12-06.** |
 
 ### 17.4 What the installs showed about pilot repos
 
@@ -542,4 +542,4 @@ There are two routes, and neither has been built or tested.
 - **Private client repos.** The two model review workflows send changed files to GitHub Models. They were left out of rp-presenter-screening until Claire decides whether a Rational Partners repo's code may go there. The cross-model review the line relies on at S5 is therefore missing on the pilot repo.
 - **Branch protection on a private repo** needs a paid GitHub plan. `main` on rp-presenter-screening now requires `check` and `docs-sync`, with the rules applied to admins.
 
-**F0 now also carries:** D14; Vercel Git integration and a sign-in route for checks on the pilot repo; the model review decision for private client repos.
+**F0 now also carries:** Vercel Git integration and a sign-in route for checks on the pilot repo; the model review decision for private client repos.
