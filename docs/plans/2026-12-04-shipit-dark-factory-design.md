@@ -525,7 +525,7 @@ The signed-in tier passed on a real focusboard deploy, against production (three
 | S7 Production verify | Smoke on the production deploy | S7 is now the first point where signed-in behaviour is checked on a deployed artifact, so more depends on the incident path (A10) and the rollback (D4) than sections 4 and 15 assumed. |
 | Autonomy ladder (section 10) | L1 auto-merges when required checks and preview smoke are green | A change whose criteria include `authed-smoke` is not eligible for auto-merge, because its signed-in behaviour has no pre-merge evidence from a deploy. |
 
-### 17.3 Open: signed-in checks on a preview
+### 17.3 Signed-in checks on a preview
 
 There are two routes, and neither has been built or tested.
 
