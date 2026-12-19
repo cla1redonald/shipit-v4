@@ -649,9 +649,29 @@ Added 2026-12-19, after checking Managed Agents against its current API docs rat
 | **D13** (revised) | Quote $36 and cap $50 per run? | Yes, with the $50 cap set as a session budget on every factory session. At $36 a run, the $200 of credits covers about five runs a month, less any eval spend. Not yet decided. |
 | **D15** (revised) | Permission mode? | Claude Code permission modes do not apply. The agent toolset runs under the `auto` policy, MCP tools default to `always_ask`, web tools are off, and the merge tool is not enabled. Not yet decided. |
 | **D16** (revised) | Eval tiers? | Unchanged in shape. Each eval is a session pinned to an agent version, and its cost comes from `list_cost`. C6's `claude -p` runner is replaced. Not yet decided. |
-| **D18** | Run a Managed Agents spike on focusboard before the pilot? | Yes. It proves build and tests under `limited` networking, a branch on `factory/*`, a PR opened as the machine user, no merge, the token kept out of the container, the budget pause, and the repo's skills loading. It costs about $15, with each session capped at $10. Not yet decided. |
+| **D18** | Run a Managed Agents spike on focusboard before the pilot? | Yes. It proves build and tests under `limited` networking, a branch on `factory/*`, a PR opened as the machine user, no merge, the token kept out of the container, the budget pause, and the repo's skills loading. Approved by Claire and run on 2026-12-19. Results below. |
 
 D3, D4, D5, D7, D8, D10, D11, D14 and D17 stand as written. D5's agent fates now apply to Managed Agents files instead of plugin agents. D6 was already replaced by rp-presenter-screening (17.4), and running that repo on Managed Agents is part of the client-code question there. C3's deny messages apply to custom-tool refusals. C9 (detect-secrets) still matters for Claire's local sessions, but not for the line.
+
+**D18 result (2026-12-19).** Two sessions on focusboard, $0.22 in total.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Build and tests under `limited` networking | Worked | `npm ci`, `typecheck` and `test:run` all exited 0 (648 tests, then 651 with the new test). |
+| No GitHub token in the container | Worked | No GitHub token in the environment, no `~/.git-credentials`, no `~/.config/gh`. Git authenticates through the helper `git-credential-anthropic`, and the container holds an `ANTHROPIC_COMMIT_TOKEN` for that proxy, which reaches only the repos attached to the session. |
+| Hosts not listed are blocked | Worked | `curl https://example.com` could not resolve the host. |
+| Repo skills load | Worked | The seven skills in focusboard's `.claude/skills` were listed. |
+| Branch and PR | Worked | `factory/spike-1` pushed with a verified, Anthropic-signed commit. focusboard PR #73 was opened through the GitHub MCP tool. |
+| No merge | Worked | The merge tool was off and the PR has no reviews. Branch protection on `main` (PR required, checks `test`, `docs-sync` and `review`, applied to admins, set on 2026-12-19) left it `BLOCKED`. `main` did not move. |
+| Session budget | Worked | A session capped at 3 cents stopped with `budget_reached` at 3 cents, and the API refused a further message with a 400. |
+| Cost | Far under the quote | The full session cost $0.19 on Sonnet 5.5 at high effort: 147 active seconds, about 356,000 cached input tokens, 42,000 cache writes and 4,700 output tokens. |
+
+**What it showed that the design must handle.**
+- **Gates the line has to satisfy.** focusboard's `docs-sync` check failed on PR #73, because a test file under `src/` counts as code and the agent neither updated docs nor added `[no-docs]`. Factory agents need each repo's gate conventions in their instructions or in a repo skill.
+- **The PR author is the token's owner.** The PR was opened as cla1redonald. A fine-grained token can reach only repos owned by the account that made it, so a machine user cannot hold one for Claire's personal repos. C5 needs a GitHub App or a machine user with a classic token; the spike did not test either.
+- **The platform has its own branch convention.** The session's built-in instructions ask for `claude/` branches. The push to `factory/spike-1` was accepted anyway, so the factory's names work, but only branch protection, not the platform, keeps pushes off `main`.
+- **Vault URLs are normalised.** The vault stored the GitHub MCP URL without its trailing slash, so the agent file uses the same form.
+- **A third-party approver runs on focusboard.** "Cursor Approval Agent: Pull Request Router and Approver" runs as a check on its PRs. It did not approve PR #73, but any app that can approve is a Door 2 question for every factory repo.
 
 ### 18.6 Limits of this revision
 
