@@ -26,17 +26,19 @@ ENV_ID="$(jq -r '.resources["./agents/factory-spike/environment.yaml"].id' "$LOC
 [ "${AGENT_ID#agent_}" != "$AGENT_ID" ] && [ "${ENV_ID#env_}" != "$ENV_ID" ] \
   || { echo "Agent or environment ID missing from $LOCK." >&2; exit 1; }
 
-TOKEN="$(cat "$TOKEN_FILE")"
-SID="$(ant beta:sessions create \
-  --agent "$AGENT_ID" \
-  --environment-id "$ENV_ID" \
-  --vault-id "$VAULT_ID" \
-  --title "factory spike $(date +%Y-%m-%dT%H:%M)" \
-  --budget "{type: limit, max_list_cost: {amount: \"$BUDGET_CENTS\", currency: USD}}" \
-  --resource "{type: github_repository, url: \"$REPO_URL\", authorization_token: \"$TOKEN\", checkout: {type: branch, name: main}}" \
-  --initial-event '{type: user.message, content: [{type: text, text: "Run the steps in your instructions, in order."}]}' \
-  --transform id -r)"
-unset TOKEN
+# The request body goes to ant on stdin, built by jq from the token file, so the token never appears in
+# any process's arguments or in this shell's variables.
+SID="$(jq -n \
+  --rawfile tok "$TOKEN_FILE" \
+  --arg agent "$AGENT_ID" --arg env "$ENV_ID" --arg vault "$VAULT_ID" \
+  --arg url "$REPO_URL" --arg cents "$BUDGET_CENTS" --arg title "factory spike $(date +%Y-%m-%dT%H:%M)" \
+  '{agent: $agent, environment_id: $env, vault_ids: [$vault], title: $title,
+    budget: {type: "limit", max_list_cost: {amount: $cents, currency: "USD"}},
+    resources: [{type: "github_repository", url: $url, authorization_token: ($tok | rtrimstr("\n")),
+                 checkout: {type: "branch", name: "main"}}],
+    initial_events: [{type: "user.message",
+                      content: [{type: "text", text: "Run the steps in your instructions, in order."}]}]}' \
+  | ant beta:sessions create --transform id -r)"
 
 echo "Session: $SID (cap: $BUDGET_CENTS cents)"
 echo "Watch:   ant beta:sessions connect $SID"
