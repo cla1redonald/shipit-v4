@@ -33,11 +33,12 @@ APP_ID="$(jq -r '.id' "$APP_JSON")"
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 now="$(date +%s)"
 header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
-payload="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$APP_ID" | b64url)"
+payload="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 120))" "$APP_ID" | b64url)"
 sig="$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$APP_PEM" | b64url)"
 JWT="$header.$payload.$sig"
 
-api() { curl -sS -H "Authorization: Bearer $JWT" -H "Accept: application/vnd.github+json" "$@"; }
+# The JWT reaches curl through a file descriptor, never argv, so `ps` cannot show it.
+api() { curl -sS -H @<(printf 'Authorization: Bearer %s\n' "$JWT") -H "Accept: application/vnd.github+json" "$@"; }
 
 INST_ID="$(api https://api.github.com/app/installations | jq -r --arg o "$OWNER" '.[] | select(.account.login == $o) | .id')"
 [ -n "$INST_ID" ] || { echo "The App is not installed on $OWNER." >&2; exit 1; }
