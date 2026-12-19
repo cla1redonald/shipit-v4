@@ -1,0 +1,12 @@
+# factory/managed-agents/agents/factory-spike/environment.yaml  (ant apply)
+# Limited networking (R1): package registries for npm ci, the agent's MCP servers, nothing else.
+# No GitHub host is listed: the mounted repo's git traffic goes through Anthropic's git proxy, and the
+# spike checks whether that holds without github.com here.
+name: factory-spike
+config:
+  type: cloud
+  networking:
+    type: limited
+    allow_package_managers: true
+    allow_mcp_servers: true
+    allowed_hosts: []

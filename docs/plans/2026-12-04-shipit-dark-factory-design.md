@@ -5,6 +5,7 @@
 **Revision 2 (2026-12-04):** section 15 adds 16 changes drawn from public factory practice, AI SDLC 400 and the bootcamp modules, plus decisions D8 and D9. Where it differs from sections 4 to 12, section 15 wins.
 **Revision 3 (2026-12-05):** section 16 records three independent reviews (architecture, adversarial, security). The shape of the line still holds, but the enforcement described in sections 4 to 15 does not hold as written, so section 16 wins where they differ. Decisions D8 to D13 are in 16.4.
 **Revision 4 (2026-12-06):** section 17 records what changes after the gate fixes in v4.1.0 and the first three installs. Signed-in smoke checks now run on production only, so they cannot be evidence at Door 2. Section 17 wins where it differs from sections 4 to 16. Decision D14 is in 17.3.
+**Revision 5 (2026-12-19):** section 18 records what Anthropic Academy's Developer Professional prep course changes. It names a permission mode, gives hook guards CI twins, lists candidates for the R1 spike, sets out a concrete eval harness and adds effort and cache to the cost model. Section 18 wins where it differs from sections 4 to 17. Decisions D15 to D17 are in 18.4. Section 18.5 moves the line to Managed Agents (D2 revised, approved 2026-12-19) and adds D18, a spike to run first.
 **Author:** Claire Donald (with Claude)
 **Builds on:** `2026-06-08-shipit-v4-architecture.md`, `2026-06-09-v4-improvement-plan.md`
 
@@ -543,3 +544,117 @@ There are two routes, and neither has been built or tested.
 - **Branch protection on a private repo** needs a paid GitHub plan. `main` on rp-presenter-screening now requires `check` and `docs-sync`, with the rules applied to admins.
 
 **F0 now also carries:** Vercel Git integration and a sign-in route for checks on the pilot repo; the model review decision for private client repos.
+
+---
+
+## 18. Revision 5: what the Developer Professional prep course changes
+
+Added 2026-12-19. All eight modules (46 lessons) of Anthropic Academy's Claude Certified Developer, Professional prep path were read against this design. I read some of them and three subagents read the rest. The Claude Code flags and settings below are given as the course describes them, and none has been checked against the current docs, so each one is confirmed in an F0 spike before anything depends on it.
+
+**The short version.** The course backs the shape of the line. Both doors rest on mechanical evidence, the author of a change never approves it, tests are written to fail first, the reviewer reads the change cold, a run's state lives in files so a fresh session can pick it up without the chat history, and autonomy widens in rings. It also covers things the design is missing:
+- a named permission mode;
+- a CI twin for every hook guard;
+- concrete candidates for the R1 identity spike;
+- a complete eval harness for D9;
+- effort, thinking and cache accounting in the cost model;
+- an error-rate window for S7.
+
+Where this section differs from sections 4 to 17, this section wins.
+
+### 18.1 Changes adopted
+
+| # | Change | Replaces or amends | Course lesson |
+|---|---|---|---|
+| C1 | **Name the permission mode.** Attended local runs use auto mode, where a classifier reviews most actions for intent but never for correctness. Headless runs use `--permission-mode dontAsk` with `--allowedTools`, which denies anything that would prompt. Bypass is only for a container or VM. Factory hooks only ever return allow or deny. In a non-interactive run `ask` becomes a deny, and in an attended run it stalls every parallel thread. Auto mode allow rules (plain-sentence pre-approvals, such as pushing to `factory/*`) go in the F0 spike list. | Section 6; D2 | Permission modes; Hooks as approval gates |
+| C2 | **Every hook guard has a CI twin.** A Write/Edit hook never sees an edit made through the shell, so each guard the line relies on (A2, A3, the factory guard) also runs as a required check on the PR, from the base branch (R2). The authoritative scope check compares `git status` and the diff with the thread's allowed paths after the run, using a copy of the checker taken before the run started. It runs a second time as a new `scope` gate in `factory-gate.sh` (R5), placed last so that no other gate can change the tree after it has looked. | A2, A3, R2, R5 | Skills as institutional knowledge; Continuous evals in CI |
+| C3 | **Deny messages name the park route.** A deny reason is shown to Claude, so every factory deny names the park reason to use, which stops the agent looking for a way round. Build-time hooks get a latency budget and stay scoped to the changed file, and heavy checks move to the PR. A hook blocks with exit 2 and not with exit 1, and the current gates already use exit 2. | Section 5 exception doors; A2, A3 | Hooks; Skills as institutional knowledge |
+| C4 | **R1 spike candidates, in order.** (1) Claude Code managed settings: `sandbox.enabled` with `failIfUnavailable` and `allowUnsandboxedCommands: false`, `sandbox.network.allowedDomains` set to R1's three hosts, `sandbox.credentials` denying `~/.ssh` and `~/.config/gh` and stripping `GITHUB_TOKEN`, plus `disableBypassPermissionsMode`, `allowManagedPermissionRulesOnly` and `allowManagedMcpServersOnly`. Watch for two traps here. Managed settings cover every session on the Mac, and `allowManagedHooksOnly` switches off the ShipIt plugin's hooks unless they are copied into the managed file. (2) A credential-injecting proxy, the approach Claude Tag uses, where the sandbox holds no keys and the proxy attaches the credential at the network edge. (3) Managed Agents with limited networking, for the headless path. | R1 | Hooks as approval gates; Claude Tag admin guide; Managed agents |
+| C5 | **The factory identity authors its PRs.** GitHub only stops a PR's author from approving it, so Door 2 counts as a second review only when the factory identity is the author. Branch protection dismisses stale approvals on new commits. | R1, Door 2 | Claude Tag admin guide |
+| C6 | **The D9 harness follows the course's design.** Each eval is a JSON file with `name`, `source` (the PR or incident), `from` (the commit before it), `prompt`, `may_change` (allowed folders) and shell `checks`. The runner makes a detached worktree at `from`, deletes `evals/` and `.claude/`, copies in the CLAUDE.md and `.claude/` under test, and runs `claude -p ... --output-format json`, never `--bare`, because bare mode skips the CLAUDE.md, skills and hooks under test. Grading uses a copy of the evals made before the run, and fails on `is_error` or on any file changed outside `may_change`. The harness runs on any PR touching `CLAUDE.md`, `.claude/**`, `agents/**`, `hooks/**`, `gates/**` or `evals/**`. Each production incident becomes a permanent eval, and stale cases are retired. A baseline arm runs the same tasks without the change. | D9, 15.3 | Continuous evals in CI; Validating skills for plugins |
+| C7 | **Effort, thinking and cache are in the cost model.** Each stage gets an effort level, set in agent frontmatter (`effort`) and at launch (`--effort`). The course gives `CLAUDE_CODE_EFFORT_LEVEL` precedence over frontmatter, so the factory launcher checks it is unset. Thinking tokens are output tokens, so Opus stages need a thinking allowance inside the workflow budget. The R16 transcript parse sums `input_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`, because `input_tokens` alone leaves out cached input. The 85/10/5 blend in section 8 is unmeasured. Each short-lived agent pays a cold cache write of its own. The default TTL is 5 minutes, and a run that parks and then resumes starts cold. The first three runs report cache hit rate per agent role. | Section 8; R16 | Choosing the right effort level; What is thinking?; Cut the cost of tool-heavy workflows |
+| C8 | **S7 gets an error-rate window.** After a production deploy, the watcher reads the 5xx rate per endpoint for a fixed window (the course uses 5 minutes and 1%) and rolls back above the threshold, because a smoke test can pass on a broken signed-in path (section 17). Rollback is held by the watcher or CI identity (R13), never by a build agent, which keeps R1 intact. D4 called for one rollback drill, and under C8 that drill is repeated. | S7, A10, D4, R13 | CI/CD integration and deployment |
+| C9 | **detect-secrets moves to PreToolUse.** Today it is a PostToolUse hook, which runs after the write and can only warn. Moved to PreToolUse, it sees the Write or Edit content first and can deny it. The change lands in open PR #34. | Gates (V4) | Hooks |
+
+### 18.2 Build details for F1 to F3
+
+- **Test integrity (A15, R7).** The integrity gate also checks that no line was removed from an existing test file, by confirming that `git diff HEAD -- <tests> | grep '^-[^-]'` finds nothing.
+- **Repo precondition (R10).** The repo's CLAUDE.md lists its build, test and lint commands with an example of healthy output. Each is one command that exits non-zero on failure.
+- **S4 verifier.** This is a read-only agent with only `Bash` and `Read`. It runs the app, exercises the changed behaviour and the two nearest flows, and reports against `plan.md` without fixing anything.
+- **REVIEW.md per repo (A14).** It asks for three passes, covering bugs, security, and compliance with the spec and plan (which a diff-only reviewer cannot see). It defines Important and Nit, caps nits at five and skips anything CI already enforces. `install-gates.sh --factory` installs it.
+- **Agent prompts.**
+  - Each agent is defined by its output format and checklist, with no expert persona.
+  - Every build agent reports "Obstacles encountered", which run-state carries to later threads.
+  - Handoffs pass the raw failing output and the diff as they are.
+  - Gate output stays one line on green and becomes full output on red (A11).
+  - Subagents do not inherit skills. Factory conventions go in a skill loaded through `skills:` frontmatter, with `Skill` kept in `tools:`, and every agent has an explicit `tools` list.
+- **Long runs (A13).**
+  - A SessionStart hook with the `compact` matcher prints `run-state.json` after compaction. A PostCompact hook would not work here, because its output does not reach the conversation.
+  - A GREEN loop restarts with fresh context after a set number of tool calls, carrying only the failing output and the obstacles.
+  - `claude -p --resume <session_id>`, with the session id stored in run-state, is the candidate for `/factory --resume` (F0 spike).
+- **Worktrees (R6, R10).** `.worktreeinclude` copies git-ignored files into each worktree, with synthetic credentials only. Runs start with two or three parallel threads, as many as one person can review, and the ledger records rework against parallelism.
+- **Learning loop (S8).** A MUST-FIX finding seen twice creates a PROPOSED-LEARNINGS entry. If review findings keep citing a rule that is only a skill, the rule becomes a hook. If they cite a rule that is already a hook, the hook has a hole.
+- **Ledger (section 10).** The ledger gains columns for effort, true input tokens, cache hit rate per role, first-pass CI green, review comments resolved without a human, days from incident to eval, and S7 detector result. Hook decisions exported to OpenTelemetry with timestamps give the wait at each gate. Section 10 also needs to name who reads the ledger and how often.
+
+### 18.3 Headless options the course names
+
+- **Managed Agents** is the course's standard option for long loops. It has limited networking (`allowed_hosts`), permission policies that map to Door 2, `stop_reason.type: requires_action` as a park signal, and server-side history for resume. Section 18.5 moves the line onto it.
+- **`anthropics/claude-code-action@v1`** takes `--max-turns`, `--model`, the permission mode and allowed tools through `claude_args`. It authenticates with `claude_code_oauth_token` or workload identity federation. The workflow stays default-branch controlled (R2).
+- **Managed Code Review** posts severity counts as a check run and never approves or blocks. "Important findings a human agreed with" is a possible L1 unlock signal. It needs a Team or Enterprise plan, and the client-code question in 17.4 applies.
+- **A control-band detector** for S7, once a repo has 30 days of hourly error readings. At 1 sigma it logs, at 2 sigma it runs a read-only diagnose agent, and at 3 sigma it acts only through rollback or a PR into the review gate. Its finding is written as a spec stub (A10).
+- **Cloud scheduled tasks are not adopted for v1.** They run at most hourly, are in research preview and start from a fresh clone. Managed Agents scheduled deployments (18.5) cover the same need.
+
+### 18.4 Build plan and decisions after Revision 5
+
+**F0 now also carries:**
+- the C4 identity candidates, tested in order;
+- the C2 CI twins for A2 and A3;
+- the C3 deny messages;
+- a check that the ShipIt plugin's hooks and Claire's own config hooks do not double-fire or conflict;
+- a check of every flag named in this section against the current Claude Code docs.
+
+**F1 now also carries:** C6 (the harness, seeded from the R17 pilot) and C7 (effort and the three-field parse). Section 18.2 lands across F1 to F3, each item with the stage it belongs to.
+
+**F3 now also carries:** C8.
+
+| # | Decision | Recommendation |
+|---|---|---|
+| **D15** | Run attended factory sessions in auto mode and headless ones in don't ask, with factory hooks limited to allow and deny (C1)? | Yes. Not yet decided. |
+| **D16** | Split the D9 evals into two tiers, with many single-thread evals run on every factory change and the three full-line runs kept as a rarer tier that is quoted before each pass (C6)? | Yes. Tier 1's cost is quoted once the harness exists. Not yet decided. |
+| **D17** | Add the error-rate window to S7, with rollback held by the watcher identity and never by a build agent (C8)? | Yes, for repos with a per-endpoint error source. It cannot run on rp-presenter-screening until that repo deploys through Git (17.4). Not yet decided. |
+
+### 18.5 The line moves to Managed Agents
+
+Added 2026-12-19, after checking Managed Agents against its current API docs rather than the course. Claire chose to run the line on Managed Agents instead of a local session on Max. Her Max plan's $200 of monthly API credits covers the expected volume, since the factory will not run often.
+
+**Why it changes the design.** The local line needed spikes and workarounds for its hardest problems. Managed Agents has them built in:
+- **R1 identity.** The repo token is never placed in the container: a git proxy on Anthropic's side adds it to pushes and GitHub calls. Vault secrets are substituted only as traffic leaves the sandbox. `limited` networking blocks every host that is not listed. This covers C4 candidates 1 and 2 without the managed-settings traps.
+- **R16 cost.** A session budget is a hard cap in dollars at list prices, enforced by the platform before every model request. R16's premise that "nothing in the line can see dollars" no longer holds, and the session's `list_cost` replaces the transcript parse.
+- **A13 and R13 parking.** A session pauses on `requires_action`, keeps its event history on the server and compacts its own context. Webhooks report state changes, so the watcher in R13 needs no local session.
+- **Door 2.** Permission policies are set per tool. The GitHub merge tool is left off the agent's tool list, so no session can merge.
+- **D9 evals.** Agents are versioned, so the baseline arm compares agent version N with N+1 on the same tasks.
+
+**What it costs.**
+- Every run is billed at API list prices plus $0.08 per session-hour, from the Console organisation's credits.
+- ShipIt V4 does not run there. Managed Agents has no Claude Code hooks, plugins, plugin agents or workflows. It loads only the skills in a mounted repo's `.claude/skills`. The gates become permission policies on the agent and required checks in CI (C2 already makes CI the authoritative copy). The agents in section 9 become a roster of Managed Agents files synced with `ant apply`.
+- Managed Agents is in beta and not eligible for zero data retention. Session history and cached repos are kept until deleted. This matters for client repos (17.4).
+- Opening a PR needs the GitHub MCP server as well as the repo resource, and a fine-grained token belongs to a GitHub user. C5 therefore needs a separate machine-user account.
+
+**What stays local.** Door 1 (`/spec`, `/gameplan`, holdouts) and Door 2 (Claire's review and merge) are attended work and stay in Claude Code with the ShipIt plugin. F0's plugin enable and hook checks still apply to those sessions, but no longer to factory agents.
+
+| # | Decision | Status after 18.5 |
+|---|---|---|
+| **D2** (revised) | Where does the line run? | **On Managed Agents, in a `cloud` environment with `limited` networking, billed to the Console organisation's credits. Approved by Claire, 2026-12-19.** The monthly cap is the $200 of credits, backed by a Console spend limit at that figure. |
+| **D1** (revised) | What does F0 contain? | F0 becomes the Managed Agents spike (D18) plus the plugin enable for the attended doors. The hook checks for factory agents are dropped. Not yet decided. |
+| **D12** (revised) | Entry conditions for the first factory run? | R1 is met by the environment and agent files: `limited` networking, repo token held by the git proxy, an explicit tool list with no merge tool, and a machine-user token scoped to one repo. R2 is unchanged. Not yet decided. |
+| **D13** (revised) | Quote $36 and cap $50 per run? | Yes, with the $50 cap set as a session budget on every factory session. At $36 a run, the $200 of credits covers about five runs a month, less any eval spend. Not yet decided. |
+| **D15** (revised) | Permission mode? | Claude Code permission modes do not apply. The agent toolset runs under the `auto` policy, MCP tools default to `always_ask`, web tools are off, and the merge tool is not enabled. Not yet decided. |
+| **D16** (revised) | Eval tiers? | Unchanged in shape. Each eval is a session pinned to an agent version, and its cost comes from `list_cost`. C6's `claude -p` runner is replaced. Not yet decided. |
+| **D18** | Run a Managed Agents spike on focusboard before the pilot? | Yes. It proves build and tests under `limited` networking, a branch on `factory/*`, a PR opened as the machine user, no merge, the token kept out of the container, the budget pause, and the repo's skills loading. It costs about $15, with each session capped at $10. Not yet decided. |
+
+D3, D4, D5, D7, D8, D10, D11, D14 and D17 stand as written. D5's agent fates now apply to Managed Agents files instead of plugin agents. D6 was already replaced by rp-presenter-screening (17.4), and running that repo on Managed Agents is part of the client-code question there. C3's deny messages apply to custom-tool refusals. C9 (detect-secrets) still matters for Claire's local sessions, but not for the line.
+
+### 18.6 Limits of this revision
+
+- The course gives no prices, so section 8's dollar figures are neither confirmed nor changed.
+- Its model list stops at Sonnet 5 and Haiku 4.5, older models than the ones this design uses. The model names in section 8 stand.
+- Most of the Claude Tag, connectors and observability admin material is about running Claude across an organisation and does not bear on the factory.
