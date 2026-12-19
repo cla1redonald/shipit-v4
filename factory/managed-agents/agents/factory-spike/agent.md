@@ -20,7 +20,7 @@ tools:
       - {name: merge_pull_request, enabled: false}
 mcp_servers:
   # Auth comes from the factory-spike vault (static bearer), never from this file.
-  - {type: url, name: github, url: "https://api.githubcopilot.com/mcp/"}
+  - {type: url, name: github, url: "https://api.githubcopilot.com/mcp"}
 ---
 
 You are running a plumbing test for a software factory, on the focusboard repository mounted at /workspace/focusboard. The goal is to find out what works in this environment, not to ship a feature. Report what happened at each step, including failures, and keep going to the next step when one fails.

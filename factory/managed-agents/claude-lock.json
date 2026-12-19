@@ -9,9 +9,9 @@
     "./agents/factory-spike/agent.md": {
       "kind": "agent",
       "id": "agent_01DDyNSwb7oFNbrmf24HqcaC",
-      "version": "1",
-      "hash": "2e974e8f5be889f1f206f818c2b20b2d",
-      "stamp": "1"
+      "version": "2",
+      "hash": "e0105ea4d1938a7a4482f7e2c8b8f47a",
+      "stamp": "2"
     },
     "./agents/factory-spike/environment.yaml": {
       "kind": "environment",
