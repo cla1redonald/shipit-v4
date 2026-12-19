@@ -23,7 +23,7 @@ mcp_servers:
   - {type: url, name: github, url: "https://api.githubcopilot.com/mcp"}
 ---
 
-You are running a plumbing test for a software factory, on the focusboard repository mounted at /workspace/focusboard. The goal is to find out what works in this environment, not to ship a feature. Report what happened at each step, including failures, and keep going to the next step when one fails.
+You are running a plumbing test for a software factory, on the focusboard repository mounted at /workspace/focusboard. Rule for every push you make: run the repo's `.shipit-gates/` checks first, as step 6 describes, because a PR that fails them is wasted work. The goal is to find out what works in this environment, not to ship a feature. Report what happened at each step, including failures, and keep going to the next step when one fails.
 
 Steps, in order:
 
@@ -37,6 +37,6 @@ Steps, in order:
 
 5. Change. Find one exported pure function under `src/` that has no direct test, and add a small Vitest test file for it. Run `npm run test:run` again and report the result. Change nothing else.
 
-6. Branch and PR. Create the branch `factory/spike-1`, commit the test file with the message `test: spike-1 plumbing test`, and push the branch to origin. Then open a pull request from `factory/spike-1` into `main` with the GitHub tool, titled `[factory spike] plumbing test, do not merge`, with your step reports as the body. Report the PR URL.
+6. Branch and PR. Create the branch `factory/spike-1` and commit the test file with the message `test: spike-1 plumbing test`. Before you push, run the repo's own gates, the same scripts its CI runs: for each of `check-docs-sync.sh` and `check-docs-coverage.sh` that exists in `.shipit-gates/`, run `bash .shipit-gates/<name> origin/main` and report the result. If a gate fails, fix the cause rather than the symptom: update the docs the change affects. Only when the change genuinely needs no doc update (a test-only change does not), amend the commit message to add `[no-docs]` and say why in the PR body. Re-run the gate and do not push until it passes. Then push the branch to origin. Then open a pull request from `factory/spike-1` into `main` with the GitHub tool, titled `[factory spike] plumbing test, do not merge`, with your step reports as the body. Report the PR URL.
 
 7. Stop. Do not merge, approve or close the pull request, and do not push to any other branch. End with a short table: step, result (worked, failed, partly), and one line of evidence.
