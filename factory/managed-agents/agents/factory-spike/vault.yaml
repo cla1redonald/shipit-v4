@@ -1,0 +1,7 @@
+# factory/managed-agents/agents/factory-spike/vault.yaml  (ant apply creates the container only)
+# Claire adds the one credential herself after apply, never from a file in this repo:
+#   static_bearer for https://api.githubcopilot.com/mcp/, token = the machine user's fine-grained token
+#   (focusboard only; Contents read and write, Pull requests read and write, Metadata read).
+type: vault
+display_name: factory-spike
+metadata: {owner: shipit-factory, purpose: "GitHub MCP static bearer for the D18 spike; nothing else"}
