@@ -45,7 +45,7 @@ Gate discipline, converted from v3 prose into mechanism. **Two delivery paths:**
 | `no-push-to-main.sh` | global PreToolUse(Bash) — blocks pushes to main | ✅ |
 | `block-sensitive-paths.sh` | global PreToolUse(Write/Edit) — blocks `~/.ssh`, `*.pem`, … | ✅ |
 | `detect-secrets.sh` | global PostToolUse(Write/Edit) — warns on secrets | ✅ |
-| `check-docs-sync.sh` (+ `ci-templates/docs-check.yml`) | per-repo CI + commit reminder; `[no-docs]`. CODE_RE covers app layouts (`src/ app/ web/ api/ …`) + ShipIt's own — not just ShipIt's, which made it a silent no-op on app repos | ✅ |
+| `check-docs-sync.sh` (+ `ci-templates/docs-check.yml`) | per-repo CI + commit reminder; `[no-docs]`. CODE_RE covers app layouts (`src/ app/ web/ api/ …`) + ShipIt's own — not just ShipIt's, which made it a silent no-op on app repos. Test files (`*.test.*`, `*.spec.*`, `__tests__/`, Go and Python test names) do not count as code, so a test-only change needs no docs; `SHIPIT_TEST_RE` overrides the pattern, empty restores the old behaviour. Pinned by `tests/docs-sync.sh` | ✅ |
 | `pre-push-checks.sh` (+ `ci-templates/ci.yml`) | per-repo `pre-push` hook + CI; `[no-test]` | ✅ |
 | `.github/workflows/independent-review.yml` | required CI check — a **non-Claude** model reviews every PR (author ≠ reviewer), keyless via **GitHub Models** | ✅ |
 | `runtime-smoke-test.sh` (+ `ui-smoke.mjs`, `runtime-smoke.yml`, `runtime-smoke-authed.yml`, `smoke-authed-target.sh`) | **auto-fires on `deployment_status`** — hits the **live** artifact: HTTP non-5xx + the page **renders** (Playwright) + optional E2E; routes in `.shipit-gates/smoke.conf`; `[no-smoke]` | ✅ |

@@ -2,7 +2,8 @@ name: Gate tests
 
 # Regression tests for the gates themselves (tests/gate-hardening.sh): symlink resolution,
 # jq-missing behaviour, the runtime-smoke trust boundary, locked installs, and the
-# installer's branch protection (gh is stubbed, no network, no secrets, no LLM).
+# installer's branch protection (gh is stubbed, no network, no secrets, no LLM),
+# plus tests/docs-sync.sh for what the docs-sync gate counts as code.
 # This repo only: it is NOT a ci-template and is not installed into other repos.
 
 on:
@@ -22,3 +23,5 @@ jobs:
           persist-credentials: false
       - name: Run gate regression tests
         run: bash tests/gate-hardening.sh
+      - name: Run docs-sync gate tests
+        run: bash tests/docs-sync.sh
